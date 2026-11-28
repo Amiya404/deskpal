@@ -5,7 +5,7 @@
 
 > 自带皮肤为《明日方舟》可露希尔的卫戍协议个性包，仅限个人娱乐使用，详见 [NOTICE.md](NOTICE.md)。
 
-![screenshot](docs/P1.png)
+![screenshot](docs/P1)
 
 ## 功能
 
