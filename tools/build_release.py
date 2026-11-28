@@ -88,11 +88,16 @@ def build(python_dir: str) -> str:
     os.makedirs(APP, exist_ok=True)
 
     shutil.copy2(os.path.join(ROOT, "pet.py"), APP)
+    shutil.copy2(os.path.join(ROOT, "recruit.py"), APP)
     shutil.copy2(os.path.join(ROOT, "start-deskpal.cmd"), APP)
     for doc in ("README.md", "LICENSE", "NOTICE.md"):
         path = os.path.join(ROOT, doc)
         if os.path.isfile(path):
             shutil.copy2(path, APP)
+
+    data_dir = os.path.join(ROOT, "data")
+    if os.path.isdir(data_dir):
+        shutil.copytree(data_dir, os.path.join(APP, "data"))
 
     shutil.copytree(os.path.join(ROOT, "skins"), os.path.join(APP, "skins"))
     prune_runtime(python_dir, os.path.join(APP, "runtime"))

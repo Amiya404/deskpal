@@ -10,8 +10,10 @@ from __future__ import annotations
 
 import ctypes
 import ctypes.wintypes as wt
+import io
 import json
 import os
+import datetime
 import random
 import subprocess
 import sys
@@ -20,6 +22,22 @@ import time
 import winsound
 
 from PIL import Image, ImageChops, ImageDraw, ImageFont
+
+import recruit
+
+wininet = ctypes.windll.wininet
+wininet.InternetGetConnectedState.argtypes = [ctypes.POINTER(ctypes.c_ulong), ctypes.c_ulong]
+
+class SYSTEM_POWER_STATUS(ctypes.Structure):
+    _fields_ = [
+        ("ACLineStatus", ctypes.c_byte),
+        ("BatteryFlag", ctypes.c_byte),
+        ("BatteryLifePercent", ctypes.c_byte),
+        ("Reserved1", ctypes.c_byte),
+        ("BatteryLifeTime", ctypes.c_ulong),
+        ("BatteryFullLifeTime", ctypes.c_ulong),
+    ]
+
 
 APP_NAME = "DeskPal"
 BASE = os.path.dirname(os.path.abspath(__file__))
@@ -159,6 +177,8 @@ WM_RBUTTONUP = 0x0205
 WM_NCHITTEST = 0x0084
 WM_COMMAND = 0x0111
 WM_APP_TICK = 0x8001
+WM_DEVICECHANGE = 0x0219
+WM_HOTKEY = 0x0312
 HTTRANSPARENT = -1
 HTCLIENT = 1
 SWP_NOSIZE = 0x0001
@@ -166,6 +186,31 @@ SWP_NOACTIVATE = 0x0010
 HWND_TOPMOST = wt.HWND(-1)
 CS_DBLCLKS = 0x0008
 IDC_ARROW = 32512
+
+BANNER_TYPES = {
+    "NORMAL": "标准寻访",
+    "DOUBLE": "双 UP 寻访",
+    "SINGLE": "单 UP 寻访",
+    "CLASSIC": "中坚寻访",
+    "CLASSIC_DOUBLE": "中坚双 UP",
+    "CLASSIC_ATTAIN": "中坚必得",
+    "LIMITED": "限定寻访",
+    "LINKAGE": "联动寻访",
+    "SPECIAL": "特殊寻访",
+    "FESCLASSIC": "庆典寻访",
+    "ATTAIN": "必得寻访",
+    "BACKFLOW": "回流寻访",
+    "GACHAWITHSPECIFIED6": "指定六星",
+}
+
+ACHIEVEMENT_NAMES = {
+    "week": "七日的坚守与陪伴",
+    "month": "不可能的成就",
+    "poke100": "我脸上有原石吗？",
+    "night": "表演一个嘴冲泡面？",
+    "first_focus": "还真是博士",
+    "focus100": "巴别塔的老工作狂",
+}
 MF_CHECKED = 0x00000008
 MF_SEPARATOR = 0x00000800
 
@@ -510,13 +555,36 @@ class Pet:
         self.focus_started = 0.0
         self.break_until = 0.0
         self.focus_distracted = 0
+        self._click_times = []
         self.hud_layer = None
         self._hud_key = None
         self.last_interaction = time.time()
         self.next_chatter = time.time() + 90
         self.stats = SystemStats()
         self._running = True
+        self.recruit_window = None
+        self.banners = self._load_banners()
+        self.gacha = self._load_gacha()
+        self.events = self._load_data("events_prts.json")
+        self._last_night_line = 0.0
+        self._last_focus_line = 0.0
+        self.sticker_until = 0.0
+        self.stickers = self._load_stickers()
+        self.mood = float(self.cfg.get("mood", 60.0))
+        self.mood_ts = float(self.cfg.get("mood_ts", time.time()))
+        self._drag_said = False
+        self._last_diary = 0.0
+        self._battery_low = False
+        self._net_down_said = 0.0
+        self._last_vol_warn = 0.0
+        self._net_ok = None
+        self._drag_from_edge = False
+        self._touch_day()
 
+        try:
+            user32.RegisterHotKey(None, 101, 0, 0xAF)  # 音量+
+        except Exception:
+            pass
         self._wndproc = WNDPROC(self.wndproc)
         self._register()
         self._create_window()
@@ -673,18 +741,30 @@ class Pet:
         max_w = min(self.width - 16, int(self.skin.bubble_width * self.scale))
 
         def wrap(text, font):
-            # 中文标点不落到行首：给标点留一点余量，句读跟着上一行走
+            # 中文标点不落到行首；日期/时间这种 ASCII 串不拆开
             limit = max_w - pad * 2 - draw.textlength("，", font=font)
-            lines, current = [], ""
+            units, buf = [], ""
             for ch in text:
-                if draw.textlength(current + ch, font=font) > limit and current:
-                    if ch in "，。！？、；：）】」』…%":
-                        current += ch
+                if ch.isascii() and (ch.isalnum() or ch in "-:/._+~%"):
+                    buf += ch
+                    continue
+                if buf:
+                    units.append(buf)
+                    buf = ""
+                units.append(ch)
+            if buf:
+                units.append(buf)
+
+            lines, current = [], ""
+            for unit in units:
+                if draw.textlength(current + unit, font=font) > limit and current:
+                    if unit in "，。！？、；：）】」』…%":
+                        current += unit
                         continue
                     lines.append(current)
-                    current = ch
+                    current = unit
                 else:
-                    current += ch
+                    current += unit
             if current:
                 lines.append(current)
             return lines
@@ -774,6 +854,18 @@ class Pet:
         while self._running:
             time.sleep(5)
             now = time.time()
+            self._check_achievements()
+            self._decay_mood(now)
+            self._poll_system(now)
+            if self.mood >= 80 and not self.bubble_text and not self.focus_mode and random.random() < 0.12:
+                self.say(random.choice(self.skin.lines.get("happy") or ["博士~ 今天也一起加油吧。"]), 7.0)
+                clip = self.skin.loop_clip("happy")
+                if clip:
+                    self.state = "click"
+                    self.clip = clip
+                    self.index = 0
+                    self.one_shot = True
+                    self._prefetch(clip)
             if now >= self.next_chatter and not self.bubble_text:
                 pool = self.skin.lines.get("idle") or []
                 if pool:
@@ -813,7 +905,7 @@ class Pet:
                         winsound.MessageBeep(winsound.MB_ICONASTERISK)
                     except Exception:
                         pass
-                self.say("休息结束，回来干活啦！", 6.0)
+                self.say(random.choice(self.skin.lines.get("break_end") or ["休息结束，回来干活啦！"]), 6.0)
             else:
                 self._update_hud(now)
         elif self.hud_layer is not None:
@@ -880,6 +972,7 @@ class Pet:
         stats["minutes"] = int(stats.get("minutes", 0)) + minutes
         self.cfg["focus"] = stats
         save_config(self.cfg)
+        self._add_mood(8.0)
 
         self.focus_mode = False
         self.focus_total = 0.0
@@ -896,14 +989,10 @@ class Pet:
 
         break_minutes = int(self.cfg.get("break_minutes", 5))
         self.break_until = time.time() + break_minutes * 60
-        detail = ""
+        detail = "今天第 %d 轮，休息 %d 分钟" % (stats["rounds"], break_minutes)
         if self.focus_distracted:
-            detail = "中间戳了我 %d 次，都记着呢。" % self.focus_distracted
-        self.say(
-            "完成一轮！今天第 %d 轮，休息 %d 分钟。" % (stats["rounds"], break_minutes),
-            9.0,
-            detail,
-        )
+            detail += "，中间戳了我 %d 次" % self.focus_distracted
+        self.say(random.choice(self.skin.lines.get("focus_done") or ["完成一轮！"]), 9.0, detail)
         if self.cfg.get("sound", True):
             try:
                 winsound.MessageBeep(winsound.MB_ICONASTERISK)
@@ -927,10 +1016,16 @@ class Pet:
         else:
             self.index = (self.index + 1) % total
         now = time.time()
+        if self.sticker_until and now > self.sticker_until:
+            self.sticker_until = 0.0
+            self.bubble_layer = None
         if self.bubble_text and now > self.bubble_until:
             self.bubble_text = ""
             self.bubble_detail = ""
             self.bubble_layer = None
+        if now - self._last_diary > 300:
+            self._last_diary = now
+            self._write_diary()
         self._tick_focus(now)
         self._render()
 
@@ -942,9 +1037,14 @@ class Pet:
 
     def _on_click(self):
         self._wake()
-        if self.focus_mode:
+        now = time.time()
+        recent = [t for t in self._click_times if now - t < 2.5]
+        recent.append(now)
+        self._click_times = recent[-6:]
+        rapid = len(recent) >= 4
+
+        if self.focus_mode or self.break_until:
             self.focus_distracted += 1
-            left = max(1, int((self.focus_until - time.time()) // 60))
             clips = self.skin.click_clips()
             if clips:
                 self.state = "click"
@@ -952,11 +1052,21 @@ class Pet:
                 self.index = 0
                 self.one_shot = True
                 self._prefetch(self.clip)
-            line = random.choice(self.skin.lines.get("focus") or ["别分心，博士。"])
-            self.say("还剩 %d 分钟，忍一忍。" % left, 4.0, line)
+            key = "break_click" if self.break_until else "focus"
+            fallback = "你想让我过劳死吗，博士" if self.break_until else "别分心，博士。"
+            self.say(random.choice(self.skin.lines.get(key) or [fallback]), 4.5)
             return
+
         self.cfg["clicks"] = int(self.cfg.get("clicks", 0)) + 1
+        day = time.strftime("%Y-%m-%d")
+        log = self.cfg.get("click_day") or {}
+        if log.get("date") != day:
+            log = {"date": day, "n": 0}
+        log["n"] = int(log.get("n", 0)) + 1
+        self.cfg["click_day"] = log
         save_config(self.cfg)
+        self._check_achievements()
+
         clips = self.skin.click_clips()
         if clips:
             self.state = "click"
@@ -964,7 +1074,22 @@ class Pet:
             self.index = 0
             self.one_shot = True
             self._prefetch(self.clip)
-        pool = self.skin.lines.get("click") or ["在呢在呢！"]
+
+        self._add_mood(1.0)
+        hour = datetime.datetime.now().hour
+        if not rapid and self.stickers and random.random() < 0.12:
+            if self._say_sticker(random.choice(sorted(self.stickers))):
+                return
+        if self._mood_is_low() and not rapid:
+            self.say(random.choice(self.skin.lines.get("cold") or ["……嗯。"]) , 5.0)
+            return
+        if rapid:
+            pool = self.skin.lines.get("click_rapid") or ["我现在就让凯尔希把你挂舰桥上"]
+        elif (hour >= 23 or hour < 5) and time.time() - self._last_night_line > 2700:
+            pool = self.skin.lines.get("click_night") or ["哈....欠，博士，要来一杯深夜咖啡吗"]
+            self._last_night_line = time.time()
+        else:
+            pool = self.skin.lines.get("click") or ["烧烤味饼干，来一片？"]
         self.say(random.choice(pool), 5.0)
 
     def _toggle_focus(self):
@@ -975,17 +1100,24 @@ class Pet:
             self.hud_layer = None
             self._hud_key = None
             self._set_state("idle")
-            self.say("行，这轮就记 %d 分钟，下次补上。" % spent, 5.0)
+            self.say(random.choice(self.skin.lines.get("focus_abandon") or ["行，这轮就记 %d 分钟，下次补上。" % spent]), 5.0, "这轮记了 %d 分钟" % spent)
             return
         minutes = int(self.cfg.get("focus_minutes", 25))
         self.focus_mode = True
         self.focus_total = float(minutes * 60)
         self.focus_started = time.time()
         self.focus_distracted = 0
+        self._click_times = []
         self.break_until = 0.0
         self.focus_until = self.focus_started + self.focus_total
         self._set_state("focus")
-        self.say("好嘞博士，%d 分钟，我盯着表呢！" % minutes, 6.0)
+        opening = self.skin.lines.get("focus_start") or []
+        use_special = opening and (time.time() - self._last_focus_line > 1200) and random.random() < 0.35
+        if use_special:
+            self._last_focus_line = time.time()
+            self.say(random.choice(opening), 7.0, "%d 分钟，到点我叫你" % minutes)
+        else:
+            self.say("开始专注，%d 分钟。" % minutes, 5.0, "到点我叫你")
         if self.cfg.get("sound", True):
             try:
                 winsound.MessageBeep(winsound.MB_OK)
@@ -998,7 +1130,7 @@ class Pet:
         self.say(
             "CPU %d%% · 内存 %d%%" % (cpu, ram),
             6.0,
-            "想让总工程师给你清灰吗？先说好，手工费另算。",
+            "让我瞧瞧你的显卡多少钱",
         )
 
     def _play_arknights(self):
@@ -1012,6 +1144,277 @@ class Pet:
             self.say("博士，罗德岛好像炸了", 7.0, "启动失败：%s" % path)
             return
         self.say("走走走，航线批下来了！", 6.0, "正在给你开明日方舟……")
+
+    # ---------- 公招 / 卡池 / 成就 ----------
+    def _open_recruit(self):
+        if self.recruit_window is None:
+            self.recruit_window = recruit.RecruitWindow(self.hwnd)
+        self.recruit_window.show()
+
+    @staticmethod
+    def _load_banners():
+        try:
+            with open(os.path.join(BASE, "data", "banners.json"), "r", encoding="utf-8") as fh:
+                return json.load(fh)
+        except Exception:
+            return []
+
+    @staticmethod
+    def _load_data(name):
+        try:
+            with open(os.path.join(BASE, "data", name), "r", encoding="utf-8") as fh:
+                return json.load(fh)
+        except Exception:
+            return []
+
+    @staticmethod
+    def _load_gacha():
+        try:
+            with open(os.path.join(BASE, "data", "gacha_prts.json"), "r", encoding="utf-8") as fh:
+                return json.load(fh)
+        except Exception:
+            return []
+
+    @staticmethod
+    def _fmt_left(seconds):
+        seconds = int(max(0, seconds))
+        days, rest = divmod(seconds, 86400)
+        hours, rest = divmod(rest, 3600)
+        minutes, _ = divmod(rest, 60)
+        if days:
+            return "%d 天 %d 小时" % (days, hours)
+        if hours:
+            return "%d 小时 %d 分" % (hours, minutes)
+        return "%d 分钟" % minutes
+
+    def _show_banners(self):
+        now = time.time()
+        # 优先用 PRTS 的卡池（带 UP 干员）
+        alive = [b for b in self.gacha if b["start"] <= now < b["end"]]
+        if alive:
+            cur = max(alive, key=lambda b: b["start"])
+            up = "、".join(cur["up6"][:4])
+            detail = "还有 %s" % self._fmt_left(cur["end"] - now)
+            if up:
+                detail += " · UP：" + up
+                if len(cur["up6"]) > 4:
+                    detail += " 等 %d 人" % len(cur["up6"])
+            self.say(cur["name"], 9.0, detail)
+            return
+
+        if not self.banners:
+            self.say("卡池数据没读到", 6.0, "跑一下 tools/fetch_data.py")
+            return
+        upcoming = [b for b in self.banners if b["open"] > now]
+        if upcoming:
+            nxt = min(upcoming, key=lambda b: b["open"])
+            label = BANNER_TYPES.get(nxt.get("type", ""), "寻访")
+            self.say(nxt.get("name") or label, 9.0,
+                     "%s · 还有 %s 开启" % (label, self._fmt_left(nxt["open"] - now)))
+        else:
+            self.say("卡池数据过期了", 6.0, "跑一下 tools/fetch_data.py 更新")
+
+    # ---------- 心情 / 投喂 / 表情 ----------
+    def _load_stickers(self):
+        folder = os.path.join(self.skin.dir, "stickers")
+        found = {}
+        for name in ("sold_out", "bargain"):
+            path = os.path.join(folder, name + ".png")
+            if os.path.isfile(path):
+                found[name] = path
+        return found
+
+    def _add_mood(self, delta):
+        self.mood = max(0.0, min(100.0, self.mood + delta))
+        self.mood_ts = time.time()
+        self.cfg["mood"] = round(self.mood, 1)
+        self.cfg["mood_ts"] = self.mood_ts
+        save_config(self.cfg)
+
+    def _decay_mood(self, now):
+        idle_hours = (now - self.mood_ts) / 3600.0
+        if idle_hours < 0.5:
+            return
+        loss = min(12.0, idle_hours * 2.0)
+        self.mood = max(0.0, self.mood - loss)
+        self.mood_ts = now
+        self.cfg["mood"] = round(self.mood, 1)
+        self.cfg["mood_ts"] = now
+        save_config(self.cfg)
+
+    def _mood_is_low(self):
+        return self.mood < 30
+
+    def _say_sticker(self, name, seconds=4.5):
+        path = self.stickers.get(name)
+        if not path:
+            return False
+        try:
+            img = Image.open(path).convert("RGBA")
+        except Exception:
+            return False
+        max_w = self.width - 24
+        max_h = self.bubble_h - 26
+        ratio = min(max_w / float(img.width), max_h / float(img.height), 1.0)
+        if ratio < 1.0:
+            img = img.resize((max(1, int(img.width * ratio)), max(1, int(img.height * ratio))), Image.LANCZOS)
+        canvas = Image.new("RGBA", (self.width, self.bubble_h), (0, 0, 0, 0))
+        left = (self.width - img.width) // 2
+        top = max(2, self.bubble_h - img.height - 10)
+        canvas.alpha_composite(img, (left, top))
+        self.bubble_layer = self._premul_layer(canvas)
+        self.bubble_text = ""
+        self.bubble_detail = ""
+        self.sticker_until = time.time() + seconds
+        return True
+
+    def _premul_layer(self, canvas):
+        return self._premultiply(canvas)
+
+    def _feed(self):
+        feeds = int(self.cfg.get("feeds", 0)) + 1
+        self.cfg["feeds"] = feeds
+        self._add_mood(6)
+        save_config(self.cfg)
+        pool = self.skin.lines.get("feed") or ["用你的钱哦博士，狠狠加糖"]
+        if feeds >= 3 and feeds % 3 == 0:
+            self.say(random.choice(pool), 8.0, "……顺便，去 github.com/Amiya404/deskpal 点个星星嘛")
+        else:
+            self.say(random.choice(pool), 6.0, "心情 +6（现在 %d）" % int(self.mood))
+        if self.skin.loop_clip("celebrate"):
+            self.state = "click"
+            self.clip = self.skin.loop_clip("celebrate")
+            self.index = 0
+            self.one_shot = True
+            self._prefetch(self.clip)
+
+    # ---------- 系统事件 / 日记 ----------
+    def _poll_system(self, now):
+        try:
+            state = wininet.InternetGetConnectedState(ctypes.byref(ctypes.c_ulong(0)), 0)
+        except Exception:
+            state = 1
+        if self._net_ok is None:
+            self._net_ok = bool(state)
+        elif self._net_ok and not state and now - self._net_down_said > 300:
+            self._net_ok = False
+            self._net_down_said = now
+            self.say(random.choice(self.skin.lines.get("net_lost") or ["世界上最远的距离是没有网络。。"]), 7.0)
+        elif not self._net_ok and state:
+            self._net_ok = True
+
+        power = SYSTEM_POWER_STATUS()
+        if kernel32.GetSystemPowerStatus(ctypes.byref(power)):
+            low = power.ACLineStatus == 0 and power.BatteryLifePercent != 255 and power.BatteryLifePercent < 20
+            if low and not self._battery_low:
+                self._battery_low = True
+                self.say(random.choice(self.skin.lines.get("battery_low") or ["博士！博士！没电了！！"]), 8.0)
+            elif not low and power.ACLineStatus == 1:
+                self._battery_low = False
+
+        if now - self._last_diary > 600:
+            self._last_diary = now
+            self._write_diary()
+
+    def _write_diary(self):
+        today = time.strftime("%Y-%m-%d")
+        clicks = int((self.cfg.get("click_day") or {}).get("n", 0))
+        focus = self._focus_stats()
+        line = "%s  戳了 %d 次，专注 %d 轮（%d 分钟），心情 %d" % (
+            today, clicks, int(focus.get("rounds", 0)), int(focus.get("minutes", 0)), int(self.mood)
+        )
+        earliest = os.path.join(BASE, "日记.md")
+        newest = os.path.join(app_data_dir(), "日记.md")
+        old = ""
+        for path in (earliest, newest):
+            try:
+                if os.path.isfile(path):
+                    with io.open(path, "r", encoding="utf-8") as fh:
+                        old = fh.read()
+                    break
+            except Exception:
+                continue
+        rows = [item for item in old.splitlines() if item.strip() and not item.startswith(today)]
+        rows.append(line)
+        body = "\n".join(rows) + "\n"
+        for path in (newest, earliest):
+            try:
+                tmp = path + ".tmp"
+                with io.open(tmp, "w", encoding="utf-8") as fh:
+                    fh.write(body)
+                os.replace(tmp, path)
+                return
+            except Exception:
+                continue
+
+    def _touch_day(self):
+        today = time.strftime("%Y-%m-%d")
+        days = self.cfg.get("days") or []
+        if today not in days:
+            days.append(today)
+            days = days[-400:]
+            self.cfg["days"] = days
+            save_config(self.cfg)
+        return days
+
+    def _check_achievements(self):
+        got = self.cfg.get("achievements") or {}
+        now = time.time()
+        days = self.cfg.get("days") or []
+        log = self.cfg.get("click_day") or {}
+        focus = self._focus_stats()
+
+        def unlock(key):
+            if key in got:
+                return
+            got[key] = int(now)
+            self.cfg["achievements"] = got
+            save_config(self.cfg)
+            custom = (self.skin.lines.get("achieve") or {}).get(key)
+            self.say(custom or ACHIEVEMENT_NAMES.get(key, key), 9.0,
+                     "已收入成就册（被戳 %d 次）" % int(self.cfg.get("clicks", 0)))
+
+        if len(days) >= 7:
+            unlock("week")
+        if len(days) >= 30:
+            unlock("month")
+        if int(log.get("n", 0)) >= 100:
+            unlock("poke100")
+        if int(focus.get("rounds", 0)) >= 1:
+            unlock("first_focus")
+        if int(focus.get("minutes", 0)) >= 100:
+            unlock("focus100")
+        hour = datetime.datetime.now().hour
+        if 2 <= hour < 5:
+            unlock("night")
+
+    def _show_events(self):
+        events = self.events
+        if not events:
+            self.say("活动数据没读到", 6.0, "跑一下 tools/fetch_events.py")
+            return
+        now = time.time()
+        upcoming = [e for e in events if e["start"] > now]
+        if upcoming:
+            item = min(upcoming, key=lambda e: e["start"])
+            when = datetime.datetime.fromtimestamp(item["start"]).strftime("%m-%d %H:%M")
+            self.say(item["name"], 9.0,
+                     "%s 开始 · 还有 %s" % (when, self._fmt_left(item["start"] - now)))
+            return
+        started = [e for e in events if e["start"] <= now]
+        if started:
+            item = max(started, key=lambda e: e["start"])
+            when = datetime.datetime.fromtimestamp(item["start"]).strftime("%m-%d %H:%M")
+            self.say(item["name"], 9.0,
+                     "%s 开始 · 已经 %s 了" % (when, self._fmt_left(now - item["start"])))
+
+    def _show_achievements(self):
+        got = self.cfg.get("achievements") or {}
+        if not got:
+            self.say("成就册还是空的", 6.0, "多陪陪我，或者熬个夜？")
+            return
+        names = [ACHIEVEMENT_NAMES.get(k, k) for k in got]
+        self.say("已解锁 %d 个成就" % len(names), 9.0, "、".join(names[:4]))
 
     def _about(self):
         started = float(self.cfg.get("first_run") or time.time())
@@ -1064,6 +1467,7 @@ class Pet:
                 self.press_origin = (self.x, self.y)
                 self.press_time = time.time()
                 self.moved = False
+                self._drag_said = False
                 user32.SetCapture(hwnd)
                 return 0
 
@@ -1074,6 +1478,14 @@ class Pet:
                     dy = cy - self.press_screen[1]
                     if abs(dx) + abs(dy) > 4:
                         self.moved = True
+                    if not self._drag_said and (abs(dx) + abs(dy)) > 140:
+                        edge = cx < 60 or cy < 60 or cx > user32.GetSystemMetrics(0) - 60 or cy > user32.GetSystemMetrics(1) - 60
+                        if edge:
+                            line = random.choice(self.skin.lines.get("drag_edge") or ["这边是墙，博士。"]) 
+                        else:
+                            line = random.choice(self.skin.lines.get("drag") or ["博士！我要掉下去了！"])
+                        self.say(line, 3.5)
+                        self._drag_said = True
                     self.x = self.press_origin[0] + dx
                     self.y = self.press_origin[1] + dy
                     user32.SetWindowPos(hwnd, HWND_TOPMOST, self.x, self.y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE)
@@ -1096,6 +1508,16 @@ class Pet:
 
             if msg == WM_COMMAND:
                 self._on_command(wparam & 0xFFFF)
+                return 0
+
+            if msg == WM_DEVICECHANGE and wparam == 0x8000:
+                self.say(random.choice(self.skin.lines.get("usb") or ["让我看看你U盘里都是什么宝贝"]), 7.0)
+                return 0
+
+            if msg == WM_HOTKEY and wparam == 101:
+                if time.time() - self._last_vol_warn > 90:
+                    self._last_vol_warn = time.time()
+                    self.say(random.choice(self.skin.lines.get("volume_up") or ["好吵啊博士"]), 5.0)
                 return 0
 
             if msg == WM_CLOSE:
@@ -1124,12 +1546,17 @@ class Pet:
             user32.AppendMenuW(skins, flags, index, name)
         # 摆着好看、点不动的货架
         user32.AppendMenuW(skins, MF_SEPARATOR, 0, None)
-        user32.AppendMenuW(skins, 0x00000001, 200, "可露希尔皮肤 999 源石")
+        user32.AppendMenuW(skins, 0, 200, "可露希尔皮肤 999 源石")
         user32.AppendMenuW(menu, 0x00000010, skins, "换身衣服")
 
         user32.AppendMenuW(menu, 0, 2, "别计时了" if self.focus_mode else "开始专注（25 分钟）")
         user32.AppendMenuW(menu, 0, 3, "想让总工程师给你清灰吗？")
         user32.AppendMenuW(menu, 0, 7, "我去！我想打卫戍协议！")
+        user32.AppendMenuW(menu, 0, 12, "请可露希尔喝咖啡")
+        user32.AppendMenuW(menu, 0, 8, "公招算一下")
+        user32.AppendMenuW(menu, 0, 9, "卡池到哪天")
+        user32.AppendMenuW(menu, 0, 10, "成就")
+        user32.AppendMenuW(menu, 0, 11, "活动到哪天")
         user32.AppendMenuW(menu, 0, 4, "让可露希尔说句话")
         user32.AppendMenuW(menu, MF_SEPARATOR, 0, None)
         user32.AppendMenuW(menu, MF_CHECKED if self.cfg.get("autostart") else 0, 5, "开机自动上班")
@@ -1155,6 +1582,16 @@ class Pet:
             self._show_status()
         elif command == 7:
             self._play_arknights()
+        elif command == 12:
+            self._feed()
+        elif command == 8:
+            self._open_recruit()
+        elif command == 9:
+            self._show_banners()
+        elif command == 10:
+            self._show_achievements()
+        elif command == 11:
+            self._show_events()
         elif command == 4:
             pool = self.skin.lines.get("idle") or ["博士，找我？"]
             self.say(random.choice(pool), 5.0)
@@ -1166,6 +1603,8 @@ class Pet:
             self.say("成交！以后开机我自己来上班~" if enabled else "行，那我就不自动上班了（记得叫我）", 4.0)
         elif command == 6:
             self._about()
+        elif command == 200:
+            self.say("你觉得这是多少个648，博士~", 8.0, "一次性付款概不退款")
         elif 100 <= command < 200:
             skins = list_skins()
             if command - 100 < len(skins):
