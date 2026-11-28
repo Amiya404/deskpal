@@ -1,8 +1,14 @@
 # DeskPal
 
+[![release](https://img.shields.io/github/v/release/Amiya404/deskpal?color=7edece)](https://github.com/Amiya404/deskpal/releases)
+[![license](https://img.shields.io/github/license/Amiya404/deskpal?color=7edece)](LICENSE)
+[![platform](https://img.shields.io/badge/platform-Windows-0078d4)](https://github.com/Amiya404/deskpal/releases)
+
 可露希尔在你桌面上待着的一个小东西。不是游戏辅助，也不改游戏，点她会动，右键有菜单。
 
 <img src="docs/cover.png" width="280">
+
+**下载**：[Releases](https://github.com/Amiya404/deskpal/releases) 里下 `DeskPal-1.0.0-win64.zip`，解压双击 `start-deskpal.cmd`，不用装 Python。
 
 ## 能干什么
 
@@ -10,21 +16,22 @@
 - 戳她：换一套动作，冒一句话（台词是游戏里的原句）
 - 专注：头顶一个倒计时条，25 分钟到点播庆祝动作，自动进 5 分钟休息，今天第几轮记着
 - 公招算一下：勾标签，列出保底星级和可能出的人（数据来自 PRTS 的公招池）
-- 卡池到哪天、活动到哪天：本地数据算倒计时
-- 成就：七日同居、三十天不关机、摸鱼惯犯、熬夜冠军……
+- 卡池到哪天、活动到哪天：PRTS 数据算倒计时
+- 成就：七日的坚守与陪伴、不可能的成就、我脸上有原石吗？、表演一个嘴冲泡面？
 - 清灰：报一下 CPU 和内存
 - 卫戍协议：找得到就帮你把明日方舟拉起来，找不到就说罗德岛炸了
+- 心情、投喂咖啡、表情包、拖拽反应、系统事件（U 盘/电量/断网/音量）、陪伴日记
 
 ## 跑起来
 
-解压 `DeskPal-1.0.0-win64.zip`，双击 `start-deskpal.cmd`。不用装 Python，运行时打包在里面。
+解压 `DeskPal-1.0.0-win64.zip`，双击 `start-deskpal.cmd`。
 
 右键菜单里能换皮肤、开关机自启、看陪伴时长。
 
 ## 换皮肤 / 改台词
 
 - 皮肤：`skins/<id>/skin.json` 里写状态和帧目录，帧就是逐帧 PNG（带 alpha）
-- 台词：`skins/closure/lines.json`，idle / click / focus / break / achieve 各一组
+- 台词：`skins/closure/lines.json`，idle / click / focus / break / achieve / feed / cold 等各一组
 - 配置存在 `%APPDATA%\DeskPal\config.json`
 
 ## 数据从哪来
@@ -32,8 +39,9 @@
 | 文件 | 生成方式 |
 | --- | --- |
 | `data/operators.json` | `python tools/fetch_prts.py`（PRTS Cargo API，公开招募池） |
+| `data/gacha_prts.json` | `python tools/fetch_gacha.py`（PRTS 寻访一览，带 UP 干员） |
+| `data/events_prts.json` | `python tools/fetch_events.py`（PRTS 活动一览） |
 | `data/banners.json` | `python tools/fetch_data.py`（游戏数据里的卡池时间） |
-| `data/events.json` | 手填 |
 
 ## 授权
 
