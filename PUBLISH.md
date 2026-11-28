@@ -1,62 +1,43 @@
-# 发布到 GitHub
+# 发布与更新
 
-## 一、先说结论
+## 仓库
 
-这台机器现在**推不上去**，原因有两个：
+<https://github.com/Amiya404/deskpal>（public，默认分支 `main`）
 
-1. `hosts` 把 `github.com` / `api.github.com` 全部指到了 `127.0.0.1`，系统代理（FlClash 7890）也没开，`curl` 连百度都返回 000——等于现在是断网状态。
-2. 没有你的 GitHub 凭据（PAT 或 SSH key），就算网络通了也只能读、不能推。
+## 以后怎么更新
 
-所以仓库我按「一条命令就能推」的标准准备好了，你按下面任一种方式发即可。
+改了 `pet.py` 或皮肤之后，两种方式二选一：
 
-## 二、方式 A：Git 命令行（推荐）
-
-先装 [Git for Windows](https://git-scm.com/download/win)，然后：
+**A. 用项目自带的上传脚本（不依赖 git）**
 
 ```bat
-cd /d "<你的路径>\deskpal"
-git init
+set GITHUB_TOKEN=你的token
+python tools\upload_fast.py
+```
+
+脚本会读 `tools/upload_fast.py` 顶部写死的 `OWNER/REPO`，把整个目录打成一次提交。
+token 需要：`Contents: Read and write`（首次建仓还要 `Administration: Read and write`）。
+
+**B. 普通 git**
+
+```bat
 git add .
-git commit -m "feat: DeskPal 独立桌宠 v1.0.0"
-git branch -M main
-
-:: 先在网页上新建一个空仓库（不要勾 README / .gitignore / license）
-git remote add origin https://github.com/<你的用户名>/deskpal.git
-git push -u origin main
+git commit -m "feat: xxx"
+git push
 ```
 
-推送时如果卡住/超时，说明 GitHub 被墙：
+## 网络受限时
 
-```bat
-git config --global http.proxy http://127.0.0.1:7890
-git config --global https.proxy http://127.0.0.1:7890
-```
+这台机器 `hosts` 把 `github.com` 指到了 `127.0.0.1`，直连必然失败。两个绕法：
 
-并把代理软件切成 **全局 / TUN 模式**（规则模式下 GitHub 常被直连，直连又会撞上 hosts）。
+1. **给浏览器开小代理**：`python tools/gh_proxy.py`，然后
+   `msedge --proxy-server=http://127.0.0.1:8899`
+2. **给脚本开直连**：`tools/upload_github.py` 里用「固定 IP + SNI」访问 API，不经过 DNS。
 
-## 三、方式 B：GitHub Desktop（不想碰命令行）
+彻底解决要管理员改 `hosts`，删掉指向 `127.0.0.1` 的那几行 github 记录。
 
-1. 装 [GitHub Desktop](https://desktop.github.com/)
-2. `File → Add local repository` 选 `deskpal` 目录，它会提示 `create a repository`，点创建
-3. 填提交信息 → `Publish repository`（取消勾选 "Keep this code private" 如果想公开）
+## 注意
 
-## 四、方式 C：网页上传（不推荐）
-
-仓库里 `skins/closure/frames` 有 386 个 PNG（约 71MB），网页拖拽上传一次最多 100 个文件，
-得分四五批传，容易漏。除非你先把皮肤压成 release 附件，否则建议走 A 或 B。
-
-## 五、提交前检查清单
-
-- [ ] `.gitignore` 已排除 `runtime/`、`dist/`（仓库里不该有 200MB 的运行时）
-- [ ] `NOTICE.md` 里写清楚素材来源与使用范围
-- [ ] `docs/screenshot.png` 可以公开（截图里别带个人信息）
-- [ ] 仓库体积约 72MB，首次 push 会慢，属正常
-
-## 六、想让我代传的话
-
-把这两件事准备好，我可以直接推：
-
-1. 代理切全局，确认 `curl -x http://127.0.0.1:7890 https://api.github.com/` 能通
-2. 给一个 **Fine-grained token**（只勾这一个仓库的 `Contents: Read and write`），用完记得吊销
-
-token 属于敏感信息，不想给也完全正常——按方式 A/B 自己推更稳。
+- `runtime/`、`dist/`、`profile-*/` 都在 `.gitignore` 里，仓库只留代码和皮肤
+- 皮肤素材的授权说明见 [NOTICE.md](NOTICE.md)
+- token 用完立刻吊销，不要提交到仓库里
