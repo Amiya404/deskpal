@@ -4,7 +4,7 @@
 [![license](https://img.shields.io/github/license/Amiya404/deskpal?color=7edece)](LICENSE)
 [![platform](https://img.shields.io/badge/platform-Windows-0078d4)](https://github.com/Amiya404/deskpal/releases)
 
-可露希尔在你桌面上待着的一个小东西。不是游戏辅助，也不改游戏，点她会动，右键有菜单。
+卫戍的那个小可露希尔太可爱了，遂弄了个小可露希尔桌宠这样一天都能看着她在那晃，可爱的可露希尔姐姐让你心动了吗
 
 <img src="docs/cover.png" width="280">
 
