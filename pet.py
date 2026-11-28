@@ -1,0 +1,1202 @@
+"""DeskPal · 可露希尔的桌面小精灵。
+
+工程部出品，博士专用。不绑定任何应用，也不占多少内存——毕竟罗德岛的预算得省着花。
+
+  * 逐像素透明、无边框、置顶，空白处点击穿透（绝不挡博士干活）
+  * 皮肤包：skins/<id>/skin.json + 逐帧 PNG（想给我换几套衣服都行）
+  * 番茄钟、系统状态、台词库、开机自启、陪伴统计（工时我记着呢）
+"""
+from __future__ import annotations
+
+import ctypes
+import ctypes.wintypes as wt
+import json
+import os
+import random
+import subprocess
+import sys
+import threading
+import time
+import winsound
+
+from PIL import Image, ImageChops, ImageDraw, ImageFont
+
+APP_NAME = "DeskPal"
+BASE = os.path.dirname(os.path.abspath(__file__))
+SKINS_DIR = os.path.join(BASE, "skins")
+PORTABLE = os.path.join(BASE, "portable.flag")
+
+user32 = ctypes.windll.user32
+gdi32 = ctypes.windll.gdi32
+kernel32 = ctypes.windll.kernel32
+winmm = ctypes.windll.winmm
+
+try:
+    ctypes.windll.shcore.SetProcessDpiAwareness(2)
+except Exception:
+    user32.SetProcessDPIAware()
+
+
+# ----------------------------------------------------------------- 先把 Win32 的零件摆出来
+class POINT(ctypes.Structure):
+    _fields_ = [("x", ctypes.c_long), ("y", ctypes.c_long)]
+
+
+class SIZE(ctypes.Structure):
+    _fields_ = [("cx", ctypes.c_long), ("cy", ctypes.c_long)]
+
+
+class BLENDFUNCTION(ctypes.Structure):
+    _fields_ = [
+        ("BlendOp", ctypes.c_ubyte),
+        ("BlendFlags", ctypes.c_ubyte),
+        ("SourceConstantAlpha", ctypes.c_ubyte),
+        ("AlphaFormat", ctypes.c_ubyte),
+    ]
+
+
+class BITMAPINFOHEADER(ctypes.Structure):
+    _fields_ = [
+        ("biSize", wt.DWORD),
+        ("biWidth", ctypes.c_long),
+        ("biHeight", ctypes.c_long),
+        ("biPlanes", wt.WORD),
+        ("biBitCount", wt.WORD),
+        ("biCompression", wt.DWORD),
+        ("biSizeImage", wt.DWORD),
+        ("biXPelsPerMeter", ctypes.c_long),
+        ("biYPelsPerMeter", ctypes.c_long),
+        ("biClrUsed", wt.DWORD),
+        ("biClrImportant", wt.DWORD),
+    ]
+
+
+class MEMORYSTATUSEX(ctypes.Structure):
+    _fields_ = [
+        ("dwLength", wt.DWORD),
+        ("dwMemoryLoad", wt.DWORD),
+        ("ullTotalPhys", ctypes.c_ulonglong),
+        ("ullAvailPhys", ctypes.c_ulonglong),
+        ("ullTotalPageFile", ctypes.c_ulonglong),
+        ("ullAvailPageFile", ctypes.c_ulonglong),
+        ("ullTotalVirtual", ctypes.c_ulonglong),
+        ("ullAvailVirtual", ctypes.c_ulonglong),
+        ("ullAvailExtendedVirtual", ctypes.c_ulonglong),
+    ]
+
+
+WNDPROC = ctypes.WINFUNCTYPE(ctypes.c_ssize_t, wt.HWND, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t)
+
+
+class WNDCLASSW(ctypes.Structure):
+    _fields_ = [
+        ("style", ctypes.c_uint),
+        ("lpfnWndProc", WNDPROC),
+        ("cbClsExtra", ctypes.c_int),
+        ("cbWndExtra", ctypes.c_int),
+        ("hInstance", wt.HINSTANCE),
+        ("hIcon", wt.HICON),
+        ("hCursor", wt.HANDLE),
+        ("hbrBackground", wt.HBRUSH),
+        ("lpszMenuName", wt.LPCWSTR),
+        ("lpszClassName", wt.LPCWSTR),
+    ]
+
+
+user32.CreateWindowExW.restype = wt.HWND
+user32.CreateWindowExW.argtypes = [
+    wt.DWORD, wt.LPCWSTR, wt.LPCWSTR, wt.DWORD,
+    ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+    wt.HWND, wt.HMENU, wt.HINSTANCE, ctypes.c_void_p,
+]
+user32.RegisterClassW.argtypes = [ctypes.POINTER(WNDCLASSW)]
+user32.ShowWindow.argtypes = [wt.HWND, ctypes.c_int]
+user32.GetDC.restype = wt.HDC
+user32.GetDC.argtypes = [wt.HWND]
+user32.UpdateLayeredWindow.argtypes = [
+    wt.HWND, wt.HDC, ctypes.POINTER(POINT), ctypes.POINTER(SIZE),
+    wt.HDC, ctypes.POINTER(POINT), wt.DWORD,
+    ctypes.POINTER(BLENDFUNCTION), wt.DWORD,
+]
+user32.SetWindowPos.argtypes = [wt.HWND, wt.HWND, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_uint]
+user32.GetWindowRect.argtypes = [wt.HWND, ctypes.POINTER(wt.RECT)]
+user32.LoadCursorW.restype = wt.HANDLE
+user32.LoadCursorW.argtypes = [wt.HINSTANCE, ctypes.c_void_p]
+user32.CreatePopupMenu.restype = wt.HMENU
+user32.TrackPopupMenu.restype = ctypes.c_int
+user32.TrackPopupMenu.argtypes = [wt.HMENU, ctypes.c_uint, ctypes.c_int, ctypes.c_int, ctypes.c_int, wt.HWND, ctypes.c_void_p]
+user32.AppendMenuW.argtypes = [wt.HMENU, ctypes.c_uint, ctypes.c_size_t, wt.LPCWSTR]
+user32.DestroyMenu.argtypes = [wt.HMENU]
+user32.PostMessageW.argtypes = [wt.HWND, ctypes.c_uint, wt.WPARAM, wt.LPARAM]
+user32.GetMessageW.argtypes = [ctypes.POINTER(wt.MSG), wt.HWND, ctypes.c_uint, ctypes.c_uint]
+user32.DestroyWindow.argtypes = [wt.HWND]
+user32.SetForegroundWindow.argtypes = [wt.HWND]
+user32.DefWindowProcW.argtypes = [wt.HWND, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
+user32.DefWindowProcW.restype = ctypes.c_ssize_t
+user32.GetSystemMetrics.restype = ctypes.c_int
+kernel32.GetModuleHandleW.restype = wt.HINSTANCE
+kernel32.GlobalMemoryStatusEx.argtypes = [ctypes.POINTER(MEMORYSTATUSEX)]
+gdi32.CreateCompatibleDC.restype = wt.HDC
+gdi32.CreateDIBSection.restype = wt.HBITMAP
+gdi32.CreateDIBSection.argtypes = [wt.HDC, ctypes.c_void_p, ctypes.c_uint, ctypes.POINTER(ctypes.c_void_p), wt.HANDLE, wt.DWORD]
+gdi32.SelectObject.restype = wt.HGDIOBJ
+gdi32.SelectObject.argtypes = [wt.HDC, wt.HGDIOBJ]
+
+WS_EX_LAYERED = 0x00080000
+WS_EX_TOOLWINDOW = 0x00000080
+WS_EX_TOPMOST = 0x00000008
+WS_POPUP = 0x80000000
+WS_VISIBLE = 0x10000000
+ULW_ALPHA = 0x00000002
+AC_SRC_OVER = 0x00
+AC_SRC_ALPHA = 0x01
+WM_DESTROY = 0x0002
+WM_CLOSE = 0x0010
+WM_LBUTTONDOWN = 0x0201
+WM_LBUTTONUP = 0x0202
+WM_MOUSEMOVE = 0x0200
+WM_RBUTTONUP = 0x0205
+WM_NCHITTEST = 0x0084
+WM_COMMAND = 0x0111
+WM_APP_TICK = 0x8001
+HTTRANSPARENT = -1
+HTCLIENT = 1
+SWP_NOSIZE = 0x0001
+SWP_NOACTIVATE = 0x0010
+HWND_TOPMOST = wt.HWND(-1)
+CS_DBLCLKS = 0x0008
+IDC_ARROW = 32512
+MF_CHECKED = 0x00000008
+MF_SEPARATOR = 0x00000800
+
+
+def app_data_dir() -> str:
+    if os.path.exists(PORTABLE):
+        return BASE
+    root = os.environ.get("APPDATA") or os.path.expanduser("~")
+    return os.path.join(root, APP_NAME)
+
+
+CONFIG_PATH = os.path.join(app_data_dir(), "config.json")
+CONFIG_DEFAULTS = {
+    "skin": "closure",
+    "scale": 1.0,
+    "x": None,
+    "y": None,
+    "autostart": False,
+    "focus_minutes": 25,
+    "break_minutes": 5,
+    "show_status": False,
+    "sound": True,
+    "clicks": 0,
+    "first_run": None,
+}
+
+
+def load_config() -> dict:
+    cfg = dict(CONFIG_DEFAULTS)
+    try:
+        with open(CONFIG_PATH, "r", encoding="utf-8-sig") as fh:
+            cfg.update(json.load(fh))
+    except Exception:
+        pass
+    if not cfg.get("first_run"):
+        cfg["first_run"] = time.time()
+    return cfg
+
+
+def save_config(cfg: dict) -> None:
+    try:
+        os.makedirs(os.path.dirname(CONFIG_PATH), exist_ok=True)
+        with open(CONFIG_PATH, "w", encoding="utf-8") as fh:
+            json.dump(cfg, fh, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
+
+# ----------------------------------------------------------------- 皮肤：一套帧图就是一套衣服
+class Skin:
+    def __init__(self, skin_id: str):
+        self.dir = os.path.join(SKINS_DIR, skin_id)
+        with open(os.path.join(self.dir, "skin.json"), "r", encoding="utf-8-sig") as fh:
+            self.meta = json.load(fh)
+        self.id = self.meta.get("id", skin_id)
+        self.name = self.meta.get("name", skin_id)
+        self.fps = int(self.meta.get("fps", 30))
+        self.scale = float(self.meta.get("scale", 1.0))
+        self.states = self.meta.get("states") or {}
+        self.clip_meta = self.meta.get("clips") or {}
+        self.credit = self.meta.get("credit", "")
+        self.bubble_width = int(self.meta.get("bubbleWidth", 340))
+
+        self.files = {}
+        for name in os.listdir(os.path.join(self.dir, "frames")):
+            folder = os.path.join(self.dir, "frames", name)
+            if not os.path.isdir(folder):
+                continue
+            self.files[name] = sorted(f for f in os.listdir(folder) if f.endswith(".png"))
+
+        self.lines = {"idle": [], "click": [], "focus": [], "break": []}
+        try:
+            with open(os.path.join(self.dir, "lines.json"), "r", encoding="utf-8-sig") as fh:
+                loaded = json.load(fh)
+            self.lines.update({k: v for k, v in loaded.items() if isinstance(v, list)})
+        except Exception:
+            pass
+
+        self.cache = {}
+        self.order = []
+        sample_name = self.states.get("idle") or next(iter(self.files))
+        sample = self.frame(sample_name, 0)
+        self.width, self.height = sample.size
+
+    def count(self, clip: str) -> int:
+        return len(self.files.get(clip, ()))
+
+    def frame(self, clip: str, index: int):
+        files = self.files.get(clip)
+        if not files:
+            return None
+        index %= len(files)
+        key = (clip, index)
+        cached = self.cache.get(key)
+        if cached is not None:
+            return cached
+        try:
+            image = Image.open(os.path.join(self.dir, "frames", clip, files[index])).convert("RGBA")
+        except Exception:
+            return None
+        while len(self.order) > 140:
+            old = self.order.pop(0)
+            self.cache.pop(old, None)
+        self.cache[key] = image
+        self.order.append(key)
+        return image
+
+    def loop_clip(self, state: str):
+        value = self.states.get(state)
+        return value if isinstance(value, str) and self.count(value) else None
+
+    def click_clips(self):
+        value = self.states.get("click")
+        if isinstance(value, str):
+            value = [value]
+        return [c for c in (value or []) if self.count(c)]
+
+
+def list_skins():
+    if not os.path.isdir(SKINS_DIR):
+        return []
+    found = []
+    for name in sorted(os.listdir(SKINS_DIR)):
+        path = os.path.join(SKINS_DIR, name, "skin.json")
+        if os.path.isfile(path):
+            try:
+                with open(path, "r", encoding="utf-8-sig") as fh:
+                    meta = json.load(fh)
+                found.append((meta.get("id", name), meta.get("name", name)))
+            except Exception:
+                continue
+    return found
+
+
+def make_font(size: int):
+    for candidate in (
+        "C:/Windows/Fonts/msyh.ttc",
+        "C:/Windows/Fonts/simhei.ttf",
+        "C:/Windows/Fonts/segoeui.ttf",
+    ):
+        try:
+            return ImageFont.truetype(candidate, size)
+        except Exception:
+            continue
+    return ImageFont.load_default()
+
+
+# ----------------------------------------------------------------- 看看电脑累不累（CPU / 内存）
+class SystemStats:
+    def __init__(self):
+        self.cpu = 0.0
+        self.ram = 0.0
+        self._last = None
+        threading.Thread(target=self._loop, daemon=True).start()
+
+    @staticmethod
+    def _filetime(value):
+        return value.dwLowDateTime | (value.dwHighDateTime << 32)
+
+    def _sample(self):
+        idle = wt.FILETIME()
+        kernel = wt.FILETIME()
+        user = wt.FILETIME()
+        if not kernel32.GetSystemTimes(ctypes.byref(idle), ctypes.byref(kernel), ctypes.byref(user)):
+            return None
+        return (self._filetime(idle), self._filetime(kernel), self._filetime(user))
+
+    def _loop(self):
+        while True:
+            sample = self._sample()
+            if sample:
+                if self._last:
+                    idle_d = sample[0] - self._last[0]
+                    total_d = (sample[1] - self._last[1]) + (sample[2] - self._last[2])
+                    if total_d > 0:
+                        self.cpu = max(0.0, min(100.0, 100.0 * (1.0 - idle_d / total_d)))
+                self._last = sample
+            mem = MEMORYSTATUSEX()
+            mem.dwLength = ctypes.sizeof(MEMORYSTATUSEX)
+            if kernel32.GlobalMemoryStatusEx(ctypes.byref(mem)):
+                self.ram = float(mem.dwMemoryLoad)
+            time.sleep(1.0)
+
+
+def _clean_icon(value: str) -> str:
+    """注册表的 DisplayIcon 常常是 `"C:\\x\\y.exe",0` 这种，剥一下。"""
+    if not value:
+        return ""
+    head = value.split(",")[0].strip().strip('"')
+    return head
+
+
+def _registry_candidates():
+    try:
+        import winreg
+    except Exception:
+        return []
+    names = ("鹰角启动器", "明日方舟", "Hypergryph", "Arknights")
+    found = []
+    roots = (
+        (winreg.HKEY_LOCAL_MACHINE, winreg.KEY_READ | winreg.KEY_WOW64_64KEY),
+        (winreg.HKEY_LOCAL_MACHINE, winreg.KEY_READ | winreg.KEY_WOW64_32KEY),
+        (winreg.HKEY_CURRENT_USER, winreg.KEY_READ),
+    )
+    sub = r"SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall"
+    for hive, flag in roots:
+        try:
+            base = winreg.OpenKey(hive, sub, 0, flag)
+        except OSError:
+            continue
+        for index in range(512):
+            try:
+                key_name = winreg.EnumKey(base, index)
+            except OSError:
+                break
+            try:
+                with winreg.OpenKey(base, key_name) as item:
+                    display = str(winreg.QueryValueEx(item, "DisplayName")[0])
+                    if not any(name in display for name in names):
+                        continue
+                    icon = _clean_icon(str(winreg.QueryValueEx(item, "DisplayIcon")[0]))
+                    location = str(winreg.QueryValueEx(item, "InstallLocation")[0])
+            except OSError:
+                continue
+            if icon.lower().endswith(".exe"):
+                found.append(icon)
+            if location:
+                for exe in ("Launcher.exe", "Arknights.exe"):
+                    found.append(os.path.join(location, exe))
+        base.Close()
+    return found
+
+
+def find_arknights(config_path: str = "") -> str:
+    """找明日方舟：配置 > 注册表 > 常见目录 > 盘符浅扫。"""
+    candidates = []
+    if config_path:
+        candidates.append(config_path)
+    candidates.extend(_registry_candidates())
+
+    for env in ("ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"):
+        base = os.environ.get(env)
+        if not base:
+            continue
+        for folder in ("Hypergryph Launcher", "Arknights", "Hypergryph"):
+            for exe in ("Launcher.exe", "Arknights.exe"):
+                candidates.append(os.path.join(base, folder, exe))
+                candidates.append(os.path.join(base, "Programs", folder, exe))
+
+    for letter in "CDEFGHIJKLMNOPQRSTUVWXYZ":
+        drive = letter + ":\\"
+        if not os.path.isdir(drive):
+            continue
+        for rel in (
+            "Hypergryph Launcher\\Launcher.exe",
+            "Program Files\\Hypergryph Launcher\\Launcher.exe",
+            "Arknights\\Arknights.exe",
+            "Program Files\\Arknights\\Arknights.exe",
+        ):
+            candidates.append(os.path.join(drive, rel))
+
+    for candidate in candidates:
+        if candidate and os.path.isfile(candidate) and candidate.lower().endswith(".exe"):
+            return candidate
+    return ""
+
+
+def autostart_command() -> str:
+    python = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "runtime", "pythonw.exe")
+    if not os.path.isfile(python):
+        python = os.path.join(os.path.dirname(os.path.abspath(sys.executable)), "pythonw.exe")
+    return '"%s" "%s"' % (python, os.path.join(BASE, "pet.py"))
+
+
+def set_autostart(enabled: bool):
+    try:
+        import winreg
+
+        key = winreg.OpenKey(
+            winreg.HKEY_CURRENT_USER,
+            r"Software\Microsoft\Windows\CurrentVersion\Run",
+            0,
+            winreg.KEY_SET_VALUE,
+        )
+        if enabled:
+            winreg.SetValueEx(key, APP_NAME, 0, winreg.REG_SZ, autostart_command())
+        else:
+            try:
+                winreg.DeleteValue(key, APP_NAME)
+            except FileNotFoundError:
+                pass
+        winreg.CloseKey(key)
+    except Exception:
+        pass
+
+
+# ----------------------------------------------------------------- 正主：可露希尔本人
+class Pet:
+    def __init__(self):
+        self.cfg = load_config()
+        self.skin = Skin(self.cfg.get("skin") or "closure")
+        self.scale = float(self.cfg.get("scale") or self.skin.scale)
+        self.bubble_h = max(96, int(112 * self.scale))
+
+        self.state = "idle"
+        self.clip = self.skin.loop_clip("idle") or next(iter(self.skin.files))
+        self.index = 0
+        self.one_shot = False
+
+        self.bubble_text = ""
+        self.bubble_detail = ""
+        self.bubble_until = 0.0
+        self.bubble_layer = None
+
+        self.width = int(self.skin.width * self.scale)
+        self.height = int(self.skin.height * self.scale) + self.bubble_h
+        self.x, self.y = self._initial_position()
+
+        self.hwnd = None
+        self.mem_dc = None
+        self.dib = None
+        self.bits = None
+        self.screen_dc = None
+        self._top_cleared = False
+
+        self.font = make_font(max(17, int(21 * self.scale)))
+        self.font_small = make_font(max(12, int(14 * self.scale)))
+
+        self._premul = {}
+        self._premul_order = []
+        self._lock = threading.Lock()
+
+        self.press_point = None
+        self.press_screen = (0, 0)
+        self.press_origin = (0, 0)
+        self.press_time = 0.0
+        self.moved = False
+
+        self.focus_until = 0.0
+        self.focus_mode = False
+        self.focus_total = 0.0
+        self.focus_started = 0.0
+        self.break_until = 0.0
+        self.focus_distracted = 0
+        self.hud_layer = None
+        self._hud_key = None
+        self.last_interaction = time.time()
+        self.next_chatter = time.time() + 90
+        self.stats = SystemStats()
+        self._running = True
+
+        self._wndproc = WNDPROC(self.wndproc)
+        self._register()
+        self._create_window()
+        self._create_surface()
+        self._tick_thread = threading.Thread(target=self._tick_loop, daemon=True)
+        self._tick_thread.start()
+        threading.Thread(target=self._idle_loop, daemon=True).start()
+        self._prefetch(self.clip)
+
+    # ---------- 先把窗口支起来 ----------
+    def _register(self):
+        wc = WNDCLASSW()
+        wc.lpfnWndProc = self._wndproc
+        wc.hInstance = kernel32.GetModuleHandleW(None)
+        wc.lpszClassName = "DeskPalWindow"
+        wc.hCursor = user32.LoadCursorW(None, IDC_ARROW)
+        wc.style = CS_DBLCLKS
+        user32.RegisterClassW(ctypes.byref(wc))
+
+    def _create_window(self):
+        self.hwnd = user32.CreateWindowExW(
+            WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_TOPMOST,
+            "DeskPalWindow",
+            "DeskPal",
+            WS_POPUP | WS_VISIBLE,
+            self.x,
+            self.y,
+            self.width,
+            self.height,
+            None,
+            None,
+            kernel32.GetModuleHandleW(None),
+            None,
+        )
+        user32.ShowWindow(self.hwnd, 5)
+
+    def _create_surface(self):
+        self.mem_dc = gdi32.CreateCompatibleDC(None)
+        bmi = BITMAPINFOHEADER()
+        bmi.biSize = ctypes.sizeof(BITMAPINFOHEADER)
+        bmi.biWidth = self.width
+        bmi.biHeight = -self.height
+        bmi.biPlanes = 1
+        bmi.biBitCount = 32
+        bmi.biCompression = 0
+        bits = ctypes.c_void_p()
+        self.dib = gdi32.CreateDIBSection(self.mem_dc, ctypes.byref(bmi), 0, ctypes.byref(bits), None, 0)
+        self.bits = bits
+        gdi32.SelectObject(self.mem_dc, self.dib)
+        self.win = bytearray(self.width * self.height * 4)
+        self.screen_dc = user32.GetDC(None)
+
+    def _initial_position(self):
+        screen_w = user32.GetSystemMetrics(0)
+        screen_h = user32.GetSystemMetrics(1)
+        x = self.cfg.get("x")
+        y = self.cfg.get("y")
+        if x is None or y is None or not (0 <= x < screen_w and 0 <= y < screen_h):
+            x = screen_w - self.width - 24
+            y = screen_h - self.height - 64
+        return int(x), int(y)
+
+    def _apply_skin(self, skin_id: str):
+        try:
+            skin = Skin(skin_id)
+        except Exception:
+            return
+        self.skin = skin
+        self.cfg["skin"] = skin_id
+        self.scale = float(self.cfg.get("scale") or skin.scale)
+        self.width = int(skin.width * self.scale)
+        self.height = int(skin.height * self.scale) + self.bubble_h
+        self._premul.clear()
+        self._premul_order.clear()
+        self.state = "idle"
+        self.clip = skin.loop_clip("idle") or next(iter(skin.files))
+        self.index = 0
+        self.one_shot = False
+        self._rebuild_surface()
+        save_config(self.cfg)
+        self.say("换装完毕！博士看看这身怎么样？", 4.0)
+
+    def _rebuild_surface(self):
+        bmi = BITMAPINFOHEADER()
+        bmi.biSize = ctypes.sizeof(BITMAPINFOHEADER)
+        bmi.biWidth = self.width
+        bmi.biHeight = -self.height
+        bmi.biPlanes = 1
+        bmi.biBitCount = 32
+        bits = ctypes.c_void_p()
+        self.dib = gdi32.CreateDIBSection(self.mem_dc, ctypes.byref(bmi), 0, ctypes.byref(bits), None, 0)
+        self.bits = bits
+        gdi32.SelectObject(self.mem_dc, self.dib)
+        self.win = bytearray(self.width * self.height * 4)
+        self.bubble_layer = None
+        self._top_cleared = False
+        user32.SetWindowPos(self.hwnd, HWND_TOPMOST, self.x, self.y, self.width, self.height, SWP_NOACTIVATE)
+        self._prefetch(self.clip)
+
+    # ---------- 动画帧：按需解码，别一次全塞进内存 ----------
+    def _premultiply(self, image):
+        r, g, b, a = image.split()
+        return Image.merge(
+            "RGBA",
+            (ImageChops.multiply(b, a), ImageChops.multiply(g, a), ImageChops.multiply(r, a), a),
+        ).tobytes()
+
+    def _premul_frame(self, clip, index):
+        total = max(1, self.skin.count(clip))
+        index %= total
+        key = (clip, index)
+        cached = self._premul.get(key)
+        if cached is not None:
+            return cached
+        image = self.skin.frame(clip, index)
+        if image is None:
+            return None
+        target = (self.width, self.height - self.bubble_h)
+        if image.size != target:
+            image = image.resize(target, Image.LANCZOS)
+        data = self._premultiply(image)
+        with self._lock:
+            if len(self._premul_order) > 120:
+                old = self._premul_order.pop(0)
+                self._premul.pop(old, None)
+            self._premul[key] = data
+            self._premul_order.append(key)
+        return data
+
+    def _prefetch(self, clip):
+        def work():
+            for i in range(self.skin.count(clip)):
+                if not self._running or self.clip != clip:
+                    return
+                self._premul_frame(clip, i)
+                time.sleep(0.003)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    # ---------- 气泡：博士，听我说 ----------
+    def say(self, text, seconds=6.0, detail=""):
+        self.bubble_text = text
+        self.bubble_detail = detail
+        self.bubble_until = time.time() + seconds
+        self._build_bubble()
+
+    def _build_bubble(self):
+        if not self.bubble_text:
+            self.bubble_layer = None
+            return
+        canvas = Image.new("RGBA", (self.width, self.bubble_h), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(canvas)
+        pad = 14
+        max_w = min(self.width - 16, int(self.skin.bubble_width * self.scale))
+
+        def wrap(text, font):
+            # 中文标点不落到行首：给标点留一点余量，句读跟着上一行走
+            limit = max_w - pad * 2 - draw.textlength("，", font=font)
+            lines, current = [], ""
+            for ch in text:
+                if draw.textlength(current + ch, font=font) > limit and current:
+                    if ch in "，。！？、；：）】」』…%":
+                        current += ch
+                        continue
+                    lines.append(current)
+                    current = ch
+                else:
+                    current += ch
+            if current:
+                lines.append(current)
+            return lines
+
+        main_lines = wrap(self.bubble_text, self.font)[:3]
+        if len(main_lines) == 3:
+            wrapped = wrap(self.bubble_text, self.font)
+            if len(wrapped) > 3:
+                main_lines[-1] = main_lines[-1][:-1] + "…"
+        detail_lines = wrap(self.bubble_detail, self.font_small)[:2] if self.bubble_detail else []
+
+        main_h = int(self.font.size * 1.5)
+        sub_h = int(self.font_small.size * 1.5)
+        box_h = pad * 2 + main_h * len(main_lines) + sub_h * len(detail_lines) - 6
+        widths = [draw.textlength(line, font=self.font) for line in main_lines]
+        widths += [draw.textlength(line, font=self.font_small) for line in detail_lines]
+        box_w = min(max_w, int(max(widths, default=20)) + pad * 2)
+
+        left = (self.width - box_w) // 2
+        top = max(2, self.bubble_h - box_h - 8)
+
+        draw.rounded_rectangle(
+            [left + 2, top + 3, left + box_w + 2, top + box_h + 3], radius=12, fill=(0, 0, 0, 60)
+        )
+        draw.rounded_rectangle([left, top, left + box_w, top + box_h], radius=12, fill=(24, 27, 36, 244))
+        draw.rounded_rectangle(
+            [left, top, left + box_w, top + box_h], radius=12, outline=(255, 255, 255, 40), width=1
+        )
+
+        y = top + pad - 2
+        for line in main_lines:
+            draw.text((left + pad, y), line, font=self.font, fill=(240, 244, 250, 255))
+            y += main_h
+        for line in detail_lines:
+            draw.text((left + pad, y), line, font=self.font_small, fill=(150, 200, 220, 235))
+            y += sub_h
+
+        cx = left + box_w // 2
+        draw.polygon(
+            [(cx - 8, top + box_h), (cx + 8, top + box_h), (cx, top + box_h + 10)], fill=(24, 27, 36, 244)
+        )
+        self.bubble_layer = self._premultiply(canvas)
+
+    # ---------- 画到屏幕上 ----------
+    def _render(self):
+        frame = self._premul_frame(self.clip, self.index)
+        if frame is None:
+            return
+        stride = self.width * 4
+        offset = self.bubble_h * stride
+        self.win[offset:offset + len(frame)] = frame
+        if self.bubble_layer is not None:
+            self.win[:offset] = self.bubble_layer
+            self._top_cleared = False
+        elif self.hud_layer is not None:
+            self.win[:offset] = self.hud_layer
+            self._top_cleared = False
+        elif not self._top_cleared:
+            self.win[:offset] = bytes(offset)
+            self._top_cleared = True
+        ctypes.memmove(self.bits, bytes(self.win), len(self.win))
+        blend = BLENDFUNCTION(AC_SRC_OVER, 0, 255, AC_SRC_ALPHA)
+        size = SIZE(self.width, self.height)
+        dst = POINT(self.x, self.y)
+        src = POINT(0, 0)
+        user32.UpdateLayeredWindow(
+            self.hwnd, self.screen_dc, ctypes.byref(dst), ctypes.byref(size),
+            self.mem_dc, ctypes.byref(src), 0, ctypes.byref(blend), ULW_ALPHA,
+        )
+
+    # ---------- 心跳：30fps，不卡 ----------
+    def _tick_loop(self):
+        winmm.timeBeginPeriod(1)
+        interval = 1.0 / max(10, self.skin.fps)
+        schedule = time.perf_counter()
+        while self._running:
+            schedule += interval
+            delay = schedule - time.perf_counter()
+            if delay > 0:
+                time.sleep(delay)
+            else:
+                schedule = time.perf_counter()
+            user32.PostMessageW(self.hwnd, WM_APP_TICK, 0, 0)
+        winmm.timeEndPeriod(1)
+
+    def _idle_loop(self):
+        while self._running:
+            time.sleep(5)
+            now = time.time()
+            if now >= self.next_chatter and not self.bubble_text:
+                pool = self.skin.lines.get("idle") or []
+                if pool:
+                    self.say(random.choice(pool), 6.0)
+                self.next_chatter = now + random.uniform(240, 480)
+
+            if now - self.last_interaction > 600 and not self.focus_mode and not self.bubble_text:
+                sleep_clip = self.skin.loop_clip("sleep")
+                if sleep_clip and self.state != "sleep":
+                    self.state = "sleep"
+                    self.clip = sleep_clip
+                    self.index = 0
+                    self.one_shot = False
+                    self._prefetch(self.clip)
+
+    # ---------- 专注：进度条、休息、统计 ----------
+    def _focus_stats(self):
+        today = time.strftime("%Y-%m-%d")
+        stats = self.cfg.get("focus") or {}
+        if stats.get("date") != today:
+            stats = {"date": today, "rounds": 0, "minutes": 0}
+        return stats
+
+    def _tick_focus(self, now):
+        if self.focus_mode:
+            if now >= self.focus_until:
+                self._complete_focus()
+            else:
+                self._update_hud(now)
+        elif self.break_until:
+            if now >= self.break_until:
+                self.break_until = 0.0
+                self.hud_layer = None
+                self._hud_key = None
+                if self.cfg.get("sound", True):
+                    try:
+                        winsound.MessageBeep(winsound.MB_ICONASTERISK)
+                    except Exception:
+                        pass
+                self.say("休息结束，回来干活啦！", 6.0)
+            else:
+                self._update_hud(now)
+        elif self.hud_layer is not None:
+            self.hud_layer = None
+            self._hud_key = None
+
+    def _update_hud(self, now):
+        if self.focus_mode:
+            remaining = max(0, int(self.focus_until - now))
+            total = max(1, int(self.focus_total))
+            key = ("focus", remaining)
+        else:
+            remaining = max(0, int(self.break_until - now))
+            total = max(1, int(self.cfg.get("break_minutes", 5)) * 60)
+            key = ("break", remaining)
+        if key == self._hud_key:
+            return
+        self._hud_key = key
+        self.hud_layer = self._premultiply(self._draw_hud(key[0], remaining, total))
+
+    def _draw_hud(self, mode, remaining, total):
+        canvas = Image.new("RGBA", (self.width, self.bubble_h), (0, 0, 0, 0))
+        draw = ImageDraw.Draw(canvas)
+        pill_w = min(int(268 * self.scale), self.width - 40)
+        pill_h = int(54 * self.scale)
+        left = (self.width - pill_w) // 2
+        top = 6
+        draw.rounded_rectangle(
+            [left, top, left + pill_w, top + pill_h], radius=12, fill=(24, 27, 36, 236)
+        )
+        draw.rounded_rectangle(
+            [left, top, left + pill_w, top + pill_h],
+            radius=12,
+            outline=(255, 255, 255, 36),
+            width=1,
+        )
+        minutes, seconds = divmod(remaining, 60)
+        clock = "%02d:%02d" % (minutes, seconds)
+        label = "专注 %s" % clock if mode == "focus" else "休息 %s" % clock
+        text_w = draw.textlength(label, font=self.font_small)
+        draw.text(
+            (left + (pill_w - text_w) / 2, top + int(9 * self.scale)),
+            label,
+            font=self.font_small,
+            fill=(232, 240, 250, 240),
+        )
+        bar_l = left + 14
+        bar_r = left + pill_w - 14
+        bar_y = top + pill_h - 13
+        draw.rounded_rectangle(
+            [bar_l, bar_y, bar_r, bar_y + 5], radius=3, fill=(255, 255, 255, 46)
+        )
+        if total > 0:
+            ratio = max(0.0, min(1.0, 1.0 - remaining / float(total)))
+            fill_r = bar_l + max(6, (bar_r - bar_l) * ratio)
+            color = (126, 222, 206, 238) if mode == "focus" else (255, 199, 120, 238)
+            draw.rounded_rectangle([bar_l, bar_y, fill_r, bar_y + 6], radius=3, fill=color)
+        return canvas
+
+    def _complete_focus(self):
+        minutes = int(round(self.focus_total / 60))
+        stats = self._focus_stats()
+        stats["rounds"] = int(stats.get("rounds", 0)) + 1
+        stats["minutes"] = int(stats.get("minutes", 0)) + minutes
+        self.cfg["focus"] = stats
+        save_config(self.cfg)
+
+        self.focus_mode = False
+        self.focus_total = 0.0
+        self.hud_layer = None
+        self._hud_key = None
+
+        clips = self.skin.click_clips()
+        if clips:
+            self.state = "click"
+            self.clip = random.choice(clips)
+            self.index = 0
+            self.one_shot = True
+            self._prefetch(self.clip)
+
+        break_minutes = int(self.cfg.get("break_minutes", 5))
+        self.break_until = time.time() + break_minutes * 60
+        detail = ""
+        if self.focus_distracted:
+            detail = "中间戳了我 %d 次，都记着呢。" % self.focus_distracted
+        self.say(
+            "完成一轮！今天第 %d 轮，休息 %d 分钟。" % (stats["rounds"], break_minutes),
+            9.0,
+            detail,
+        )
+        if self.cfg.get("sound", True):
+            try:
+                winsound.MessageBeep(winsound.MB_ICONASTERISK)
+            except Exception:
+                pass
+
+    def _set_state(self, state):
+        clip = self.skin.loop_clip(state) or self.skin.loop_clip("idle")
+        if not clip:
+            return
+        self.state = state
+        self.clip = clip
+        self.index = 0
+        self.one_shot = False
+        self._prefetch(clip)
+
+    def _on_tick(self):
+        total = max(1, self.skin.count(self.clip))
+        if self.one_shot and self.index >= total - 1:
+            self._set_state("focus" if self.focus_mode else "idle")
+        else:
+            self.index = (self.index + 1) % total
+        now = time.time()
+        if self.bubble_text and now > self.bubble_until:
+            self.bubble_text = ""
+            self.bubble_detail = ""
+            self.bubble_layer = None
+        self._tick_focus(now)
+        self._render()
+
+    # ---------- 互动：戳我、计时、看状态 ----------
+    def _wake(self):
+        self.last_interaction = time.time()
+        if self.state == "sleep":
+            self._set_state("focus" if self.focus_mode else "idle")
+
+    def _on_click(self):
+        self._wake()
+        if self.focus_mode:
+            self.focus_distracted += 1
+            left = max(1, int((self.focus_until - time.time()) // 60))
+            clips = self.skin.click_clips()
+            if clips:
+                self.state = "click"
+                self.clip = random.choice(clips)
+                self.index = 0
+                self.one_shot = True
+                self._prefetch(self.clip)
+            line = random.choice(self.skin.lines.get("focus") or ["别分心，博士。"])
+            self.say("还剩 %d 分钟，忍一忍。" % left, 4.0, line)
+            return
+        self.cfg["clicks"] = int(self.cfg.get("clicks", 0)) + 1
+        save_config(self.cfg)
+        clips = self.skin.click_clips()
+        if clips:
+            self.state = "click"
+            self.clip = random.choice(clips)
+            self.index = 0
+            self.one_shot = True
+            self._prefetch(self.clip)
+        pool = self.skin.lines.get("click") or ["在呢在呢！"]
+        self.say(random.choice(pool), 5.0)
+
+    def _toggle_focus(self):
+        if self.focus_mode:
+            spent = int((time.time() - self.focus_started) // 60)
+            self.focus_mode = False
+            self.focus_total = 0.0
+            self.hud_layer = None
+            self._hud_key = None
+            self._set_state("idle")
+            self.say("行，这轮就记 %d 分钟，下次补上。" % spent, 5.0)
+            return
+        minutes = int(self.cfg.get("focus_minutes", 25))
+        self.focus_mode = True
+        self.focus_total = float(minutes * 60)
+        self.focus_started = time.time()
+        self.focus_distracted = 0
+        self.break_until = 0.0
+        self.focus_until = self.focus_started + self.focus_total
+        self._set_state("focus")
+        self.say("好嘞博士，%d 分钟，我盯着表呢！" % minutes, 6.0)
+        if self.cfg.get("sound", True):
+            try:
+                winsound.MessageBeep(winsound.MB_OK)
+            except Exception:
+                pass
+
+    def _show_status(self):
+        cpu = int(round(self.stats.cpu))
+        ram = int(round(self.stats.ram))
+        self.say(
+            "CPU %d%% · 内存 %d%%" % (cpu, ram),
+            6.0,
+            "想让总工程师给你清灰吗？先说好，手工费另算。",
+        )
+
+    def _play_arknights(self):
+        path = find_arknights(str(self.cfg.get("arknights_path") or ""))
+        if not path:
+            self.say("博士，罗德岛好像炸了", 7.0, "没找到明日方舟，帮我看下它装哪儿了？")
+            return
+        try:
+            subprocess.Popen([path], cwd=os.path.dirname(path))
+        except Exception:
+            self.say("博士，罗德岛好像炸了", 7.0, "启动失败：%s" % path)
+            return
+        self.say("走走走，航线批下来了！", 6.0, "正在给你开明日方舟……")
+
+    def _about(self):
+        started = float(self.cfg.get("first_run") or time.time())
+        minutes = int((time.time() - started) // 60)
+        days, rest = divmod(minutes, 1440)
+        hours, mins = divmod(rest, 60)
+        if days:
+            span = "%d 天 %d 小时" % (days, hours)
+        elif hours:
+            span = "%d 小时 %d 分钟" % (hours, mins)
+        else:
+            span = "%d 分钟" % mins
+        self.say(
+            "给博士当了 %s 的助理，被博士戳了 %d 次。" % (span, int(self.cfg.get("clicks", 0))),
+            9.0,
+            "（医疗费和加班费直接从博士钱包扣除）",
+        )
+
+    def _alpha_at(self, cx, cy):
+        if cx < 0 or cy < 0 or cx >= self.width or cy >= self.height:
+            return 0
+        if cy < self.bubble_h:
+            return 0
+        data = self._premul_frame(self.clip, self.index)
+        if not data:
+            return 0
+        offset = ((cy - self.bubble_h) * self.width + cx) * 4 + 3
+        return data[offset] if 0 <= offset < len(data) else 0
+
+    # ---------- 窗口消息 ----------
+    def wndproc(self, hwnd, msg, wparam, lparam):
+        try:
+            if msg == WM_APP_TICK:
+                self._on_tick()
+                return 0
+
+            if msg == WM_NCHITTEST:
+                sx = ctypes.c_short(lparam & 0xFFFF).value
+                sy = ctypes.c_short((lparam >> 16) & 0xFFFF).value
+                rect = wt.RECT()
+                user32.GetWindowRect(hwnd, ctypes.byref(rect))
+                return HTCLIENT if self._alpha_at(sx - rect.left, sy - rect.top) > 16 else HTTRANSPARENT
+
+            if msg == WM_LBUTTONDOWN:
+                self.press_point = (
+                    ctypes.c_short(lparam & 0xFFFF).value,
+                    ctypes.c_short((lparam >> 16) & 0xFFFF).value,
+                )
+                self.press_screen = self._cursor()
+                self.press_origin = (self.x, self.y)
+                self.press_time = time.time()
+                self.moved = False
+                user32.SetCapture(hwnd)
+                return 0
+
+            if msg == WM_MOUSEMOVE:
+                if self.press_point is not None:
+                    cx, cy = self._cursor()
+                    dx = cx - self.press_screen[0]
+                    dy = cy - self.press_screen[1]
+                    if abs(dx) + abs(dy) > 4:
+                        self.moved = True
+                    self.x = self.press_origin[0] + dx
+                    self.y = self.press_origin[1] + dy
+                    user32.SetWindowPos(hwnd, HWND_TOPMOST, self.x, self.y, 0, 0, SWP_NOSIZE | SWP_NOACTIVATE)
+                return 0
+
+            if msg == WM_LBUTTONUP:
+                if self.press_point is not None:
+                    user32.ReleaseCapture()
+                    if not self.moved and time.time() - self.press_time < 0.6:
+                        self._on_click()
+                    else:
+                        self.cfg["x"], self.cfg["y"] = self.x, self.y
+                        save_config(self.cfg)
+                    self.press_point = None
+                return 0
+
+            if msg == WM_RBUTTONUP:
+                self._show_menu()
+                return 0
+
+            if msg == WM_COMMAND:
+                self._on_command(wparam & 0xFFFF)
+                return 0
+
+            if msg == WM_CLOSE:
+                self.cfg["x"], self.cfg["y"] = self.x, self.y
+                save_config(self.cfg)
+                user32.DestroyWindow(hwnd)
+                return 0
+
+            if msg == WM_DESTROY:
+                self._running = False
+                user32.PostQuitMessage(0)
+                return 0
+        except Exception as exc:
+            try:
+                with open(os.path.join(BASE, "error.log"), "a", encoding="utf-8") as fh:
+                    fh.write("%s %s %s\n" % (time.time(), msg, exc))
+            except Exception:
+                pass
+        return user32.DefWindowProcW(hwnd, msg, wparam, lparam)
+
+    def _show_menu(self):
+        menu = user32.CreatePopupMenu()
+        skins = user32.CreatePopupMenu()
+        for index, (skin_id, name) in enumerate(list_skins(), start=100):
+            flags = MF_CHECKED if skin_id == self.skin.id else 0
+            user32.AppendMenuW(skins, flags, index, name)
+        # 摆着好看、点不动的货架
+        user32.AppendMenuW(skins, MF_SEPARATOR, 0, None)
+        user32.AppendMenuW(skins, 0x00000001, 200, "可露希尔皮肤 999 源石")
+        user32.AppendMenuW(menu, 0x00000010, skins, "换身衣服")
+
+        user32.AppendMenuW(menu, 0, 2, "别计时了" if self.focus_mode else "开始专注（25 分钟）")
+        user32.AppendMenuW(menu, 0, 3, "想让总工程师给你清灰吗？")
+        user32.AppendMenuW(menu, 0, 7, "我去！我想打卫戍协议！")
+        user32.AppendMenuW(menu, 0, 4, "让可露希尔说句话")
+        user32.AppendMenuW(menu, MF_SEPARATOR, 0, None)
+        user32.AppendMenuW(menu, MF_CHECKED if self.cfg.get("autostart") else 0, 5, "开机自动上班")
+        user32.AppendMenuW(menu, 0, 6, "关于可露希尔")
+        user32.AppendMenuW(menu, MF_SEPARATOR, 0, None)
+        user32.AppendMenuW(menu, 0, 1, "下班了（退出）")
+
+        point = self._cursor()
+        user32.SetForegroundWindow(self.hwnd)
+        command = user32.TrackPopupMenu(menu, 0x0100, point[0], point[1], 0, self.hwnd, None)
+        user32.PostMessageW(self.hwnd, WM_COMMAND, command, 0)
+        user32.DestroyMenu(skins)
+        user32.DestroyMenu(menu)
+
+    def _on_command(self, command):
+        if command == 1:
+            self.cfg["x"], self.cfg["y"] = self.x, self.y
+            save_config(self.cfg)
+            user32.PostMessageW(self.hwnd, WM_CLOSE, 0, 0)
+        elif command == 2:
+            self._toggle_focus()
+        elif command == 3:
+            self._show_status()
+        elif command == 7:
+            self._play_arknights()
+        elif command == 4:
+            pool = self.skin.lines.get("idle") or ["博士，找我？"]
+            self.say(random.choice(pool), 5.0)
+        elif command == 5:
+            enabled = not self.cfg.get("autostart")
+            self.cfg["autostart"] = enabled
+            set_autostart(enabled)
+            save_config(self.cfg)
+            self.say("成交！以后开机我自己来上班~" if enabled else "行，那我就不自动上班了（记得叫我）", 4.0)
+        elif command == 6:
+            self._about()
+        elif 100 <= command < 200:
+            skins = list_skins()
+            if command - 100 < len(skins):
+                self._apply_skin(skins[command - 100][0])
+
+    @staticmethod
+    def _cursor():
+        point = POINT()
+        user32.GetCursorPos(ctypes.byref(point))
+        return point.x, point.y
+
+    def run(self):
+        pool = self.skin.lines.get("idle") or ["可露希尔，上班！"]
+        self.say(random.choice(pool), 5.0)
+        if os.environ.get("PET_DEMO_FOCUS") == "1":
+            self._toggle_focus()
+        msg = wt.MSG()
+        while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
+            user32.TranslateMessage(ctypes.byref(msg))
+            user32.DispatchMessageW(ctypes.byref(msg))
+
+
+def main():
+    winmm.timeBeginPeriod(1)
+    kernel32.CreateMutexW.restype = wt.HANDLE
+    kernel32.CreateMutexW.argtypes = [ctypes.c_void_p, ctypes.c_int, wt.LPCWSTR]
+    kernel32.CreateMutexW(None, False, "DeskPalSingleton")
+    if kernel32.GetLastError() == 183:
+        return
+    Pet().run()
+
+
+if __name__ == "__main__":
+    main()

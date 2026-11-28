@@ -1,0 +1,22 @@
+{
+  "id": "closure",
+  "name": "可露希尔",
+  "fps": 30,
+  "scale": 1.0,
+  "states": {
+    "idle": "idle",
+    "click": ["interact_1", "interact_2", "happy", "celebrate"],
+    "focus": "think_idle",
+    "sleep": null
+  },
+  "clips": {
+    "idle": { "loop": true },
+    "interact_1": { "loop": false },
+    "interact_2": { "loop": false },
+    "happy": { "loop": false },
+    "celebrate": { "loop": false },
+    "think_idle": { "loop": true }
+  },
+  "bubbleWidth": 340,
+  "credit": "角色形象来自《明日方舟》可露希尔，动作素材基于 dsh-closure-pet 插件二次整理，仅限个人娱乐使用。"
+}
