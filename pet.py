@@ -536,8 +536,10 @@ class Pet:
         self.screen_dc = None
         self._top_cleared = False
 
+        self.font_scale = float(self.cfg.get("font_scale", 1.0))
         self.font = make_font(max(17, int(21 * self.scale)))
         self.font_small = make_font(max(12, int(14 * self.scale)))
+        self.font_hud = make_font(max(14, int(15 * self.scale)))
 
         self._premul = {}
         self._premul_order = []
@@ -730,6 +732,20 @@ class Pet:
         self.bubble_detail = detail
         self.bubble_until = time.time() + seconds
         self._build_bubble()
+
+    def _rebuild_fonts(self):
+        self.font = make_font(max(13, int(21 * self.scale * self.font_scale)))
+        self.font_small = make_font(max(10, int(14 * self.scale * self.font_scale)))
+        self.font_hud = make_font(max(11, int(15 * self.scale * self.font_scale)))
+        if self.bubble_text:
+            self._build_bubble()
+
+    def _change_font(self, delta):
+        self.font_scale = max(0.7, min(1.8, round(self.font_scale + delta, 2)))
+        self.cfg["font_scale"] = self.font_scale
+        save_config(self.cfg)
+        self._rebuild_fonts()
+        self.say("字号 %d%%" % int(self.font_scale * 100), 3.0)
 
     def _build_bubble(self):
         if not self.bubble_text:
@@ -929,8 +945,8 @@ class Pet:
     def _draw_hud(self, mode, remaining, total):
         canvas = Image.new("RGBA", (self.width, self.bubble_h), (0, 0, 0, 0))
         draw = ImageDraw.Draw(canvas)
-        pill_w = min(int(268 * self.scale), self.width - 40)
-        pill_h = int(54 * self.scale)
+        pill_w = min(int(300 * self.scale), self.width - 30)
+        pill_h = int(58 * self.scale)
         left = (self.width - pill_w) // 2
         top = 6
         draw.rounded_rectangle(
@@ -945,11 +961,11 @@ class Pet:
         minutes, seconds = divmod(remaining, 60)
         clock = "%02d:%02d" % (minutes, seconds)
         label = "专注 %s" % clock if mode == "focus" else "休息 %s" % clock
-        text_w = draw.textlength(label, font=self.font_small)
+        text_w = draw.textlength(label, font=self.font_hud)
         draw.text(
-            (left + (pill_w - text_w) / 2, top + int(9 * self.scale)),
+            (left + (pill_w - text_w) / 2, top + int(8 * self.scale)),
             label,
-            font=self.font_small,
+            font=self.font_hud,
             fill=(232, 240, 250, 240),
         )
         bar_l = left + 14
@@ -961,7 +977,12 @@ class Pet:
         if total > 0:
             ratio = max(0.0, min(1.0, 1.0 - remaining / float(total)))
             fill_r = bar_l + max(6, (bar_r - bar_l) * ratio)
-            color = (126, 222, 206, 238) if mode == "focus" else (255, 199, 120, 238)
+            if mode == "focus":
+                color = (126, 222, 206, 238)
+                if remaining <= 60 and int(remaining) % 2 == 0:
+                    color = (255, 120, 120, 245)
+            else:
+                color = (255, 199, 120, 238)
             draw.rounded_rectangle([bar_l, bar_y, fill_r, bar_y + 6], radius=3, fill=color)
         return canvas
 
@@ -1111,6 +1132,18 @@ class Pet:
         self.break_until = 0.0
         self.focus_until = self.focus_started + self.focus_total
         self._set_state("focus")
+        clip = self.skin.loop_clip("happy")
+        if clip:
+            self.state = "click"
+            self.clip = clip
+            self.index = 0
+            self.one_shot = True
+            self._prefetch(clip)
+        if self.cfg.get("sound", True):
+            try:
+                winsound.MessageBeep(winsound.MB_OK)
+            except Exception:
+                pass
         opening = self.skin.lines.get("focus_start") or []
         use_special = opening and (time.time() - self._last_focus_line > 1200) and random.random() < 0.35
         if use_special:
@@ -1553,6 +1586,8 @@ class Pet:
         user32.AppendMenuW(menu, 0, 3, "想让总工程师给你清灰吗？")
         user32.AppendMenuW(menu, 0, 7, "我去！我想打卫戍协议！")
         user32.AppendMenuW(menu, 0, 12, "请可露希尔喝咖啡")
+        user32.AppendMenuW(menu, 0, 13, "字体大一点")
+        user32.AppendMenuW(menu, 0, 14, "字体小一点")
         user32.AppendMenuW(menu, 0, 8, "公招算一下")
         user32.AppendMenuW(menu, 0, 9, "卡池到哪天")
         user32.AppendMenuW(menu, 0, 10, "成就")
@@ -1584,6 +1619,10 @@ class Pet:
             self._play_arknights()
         elif command == 12:
             self._feed()
+        elif command == 13:
+            self._change_font(0.1)
+        elif command == 14:
+            self._change_font(-0.1)
         elif command == 8:
             self._open_recruit()
         elif command == 9:
