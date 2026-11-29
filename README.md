@@ -6,9 +6,12 @@
 
 卫戍的那个小可露希尔太可爱了，遂弄了个小可露希尔桌宠这样一天都能看着她在那晃，可爱的可露希尔姐姐让你心动了吗
 
-<img src="docs/preview.gif" width="320">
+<p>
+  <img src="docs/preview.gif" width="300">
+  <img src="docs/shot_focus.png" width="240">
+</p>
 
-**下载**：[Releases](https://github.com/Amiya404/deskpal/releases) 里下 `DeskPal-1.0.1-win64.zip`，解压双击 `start-deskpal.cmd`，不用装 Python。
+**下载**：[Releases](https://github.com/Amiya404/deskpal/releases/latest) 里下 `DeskPal-1.0.1-win64.zip`，解压双击 `start-deskpal.cmd`，不用装 Python。
 
 ## 能干什么
 
@@ -21,6 +24,14 @@
 - 清灰：报一下 CPU 和内存，不会把你显卡卖掉
 - 卫戍协议：找得到就帮你 明日方舟 启动！！
 - 心情、投喂咖啡、表情包、拖拽反应、系统事件（U 盘/电量/断网/音量）、陪伴日记
+
+## 长这样
+
+<img src="docs/shot_tools.png" width="720">
+
+<p>
+  <img src="docs/shot_feed.png" width="420">
+</p>
 
 ## 跑起来
 
@@ -48,3 +59,9 @@
 ## 授权
 
 代码 MIT。角色素材版权归鹰角网络，仅供个人学习交流，别商用。详见 [NOTICE.md](NOTICE.md)。
+
+---
+
+<p align="center">
+  <img src="docs/pets_strip.gif" width="620">
+</p>
