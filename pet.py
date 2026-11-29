@@ -23,6 +23,7 @@ import winsound
 
 from PIL import Image, ImageChops, ImageDraw, ImageFont
 
+import data_updater
 import recruit
 import screensaver
 
@@ -587,6 +588,8 @@ class Pet:
         self._net_ok = None
         self._drag_from_edge = False
         self._touch_day()
+        if time.time() - float(self.cfg.get("data_ts") or 0) > 12 * 3600:
+            self._refresh_data()
 
         try:
             user32.RegisterHotKey(None, 101, 0, 0xAF)  # 音量+
@@ -1326,6 +1329,25 @@ class Pet:
             return "%d 小时 %d 分" % (hours, minutes)
         return "%d 分钟" % minutes
 
+    def _refresh_data(self, manual=False):
+        def work():
+            try:
+                result = data_updater.update_all(os.path.join(BASE, "data"))
+            except Exception:
+                result = {"ok": False, "gacha": 0, "events": 0}
+            if result.get("ok"):
+                self.gacha = self._load_gacha()
+                self.events = self._load_data("events_prts.json")
+                self.cfg["data_ts"] = time.time()
+                save_config(self.cfg)
+                if manual:
+                    self.say("数据更新好了", 6.0,
+                             "卡池 %d 条 · 活动 %d 条" % (result["gacha"], result["events"]))
+            elif manual:
+                self.say("更新失败", 6.0, "网络不通，先用手上这份")
+
+        threading.Thread(target=work, daemon=True).start()
+
     def _show_banners(self):
         now = time.time()
         # 优先用 PRTS 的卡池（带 UP 干员）
@@ -1704,6 +1726,7 @@ class Pet:
         user32.AppendMenuW(menu, 0x00000010, tuning, "调整")
         user32.AppendMenuW(menu, 0, 8, "公招算一下")
         user32.AppendMenuW(menu, 0, 9, "卡池到哪天")
+        user32.AppendMenuW(menu, 0, 18, "刷新卡池 / 活动")
         user32.AppendMenuW(menu, 0, 10, "成就")
         user32.AppendMenuW(menu, 0, 11, "活动到哪天")
         user32.AppendMenuW(menu, 0, 4, "让可露希尔说句话")
@@ -1751,6 +1774,8 @@ class Pet:
             self._open_recruit()
         elif command == 9:
             self._show_banners()
+        elif command == 18:
+            self._refresh_data(manual=True)
         elif command == 10:
             self._show_achievements()
         elif command == 11:
