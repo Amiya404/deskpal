@@ -666,6 +666,19 @@ class Pet:
         self.pet_scale = scale
         self._apply_geometry()
 
+    def _reset_sizes(self):
+        self.scale = 1.0
+        self.font_scale = 1.0
+        self.cfg["scale"] = 1.0
+        self.cfg["font_scale"] = 1.0
+        save_config(self.cfg)
+        self.bubble_h = max(90, int(112 * self.scale))
+        self.base_w = int(self.skin.width * self.scale)
+        self.base_h = int(self.skin.height * self.scale)
+        self._rebuild_fonts()
+        self._apply_geometry()
+        self.say("恢复默认大小", 3.0)
+
     def _change_size(self, delta):
         new_scale = max(0.6, min(2.0, round(self.scale + delta, 2)))
         if abs(new_scale - self.scale) < 0.01:
@@ -1656,10 +1669,15 @@ class Pet:
         user32.AppendMenuW(menu, 0, 3, "想让总工程师给你清灰吗？")
         user32.AppendMenuW(menu, 0, 7, "我去！我想打卫戍协议！")
         user32.AppendMenuW(menu, 0, 12, "请可露希尔喝咖啡")
-        user32.AppendMenuW(menu, 0, 15, "人物大一点")
-        user32.AppendMenuW(menu, 0, 16, "人物小一点")
-        user32.AppendMenuW(menu, 0, 13, "字体大一点")
-        user32.AppendMenuW(menu, 0, 14, "字体小一点")
+        tuning = user32.CreatePopupMenu()
+        user32.AppendMenuW(tuning, 0, 15, "人物大一点")
+        user32.AppendMenuW(tuning, 0, 16, "人物小一点")
+        user32.AppendMenuW(tuning, MF_SEPARATOR, 0, None)
+        user32.AppendMenuW(tuning, 0, 13, "字体大一点")
+        user32.AppendMenuW(tuning, 0, 14, "字体小一点")
+        user32.AppendMenuW(tuning, MF_SEPARATOR, 0, None)
+        user32.AppendMenuW(tuning, 0, 17, "恢复默认大小")
+        user32.AppendMenuW(menu, 0x00000010, tuning, "调整")
         user32.AppendMenuW(menu, 0, 8, "公招算一下")
         user32.AppendMenuW(menu, 0, 9, "卡池到哪天")
         user32.AppendMenuW(menu, 0, 10, "成就")
@@ -1676,6 +1694,10 @@ class Pet:
         command = user32.TrackPopupMenu(menu, 0x0100, point[0], point[1], 0, self.hwnd, None)
         user32.PostMessageW(self.hwnd, WM_COMMAND, command, 0)
         user32.DestroyMenu(skins)
+        try:
+            user32.DestroyMenu(tuning)
+        except Exception:
+            pass
         user32.DestroyMenu(menu)
 
     def _on_command(self, command):
@@ -1695,6 +1717,8 @@ class Pet:
             self._change_size(0.1)
         elif command == 16:
             self._change_size(-0.1)
+        elif command == 17:
+            self._reset_sizes()
         elif command == 13:
             self._change_font(0.1)
         elif command == 14:
