@@ -849,7 +849,7 @@ class Pet:
             wrapped = wrap(self.bubble_text, self.font)
             if len(wrapped) > 3:
                 main_lines[-1] = main_lines[-1][:-1] + "…"
-        detail_lines = wrap(self.bubble_detail, self.font_small)[:2] if self.bubble_detail else []
+        detail_lines = wrap(self.bubble_detail, self.font_small)[:6] if self.bubble_detail else []
 
         main_h = int(self.font.size * 1.5)
         sub_h = int(self.font_small.size * 1.5)
@@ -1352,29 +1352,26 @@ class Pet:
         now = time.time()
         entries = []
         for item in self.gacha:
-            name = item.get("name") or "寻访"
             note = ""
             if item.get("up6"):
-                note = "UP：" + "、".join(item["up6"][:4])
-            entries.append((item.get("start", 0), item.get("end", 0), name, note))
+                note = "UP " + "、".join(item["up6"][:3])
+            entries.append((item.get("start", 0), item.get("end", 0), item.get("name") or "寻访", note))
         for item in self.banners:
-            name = BANNER_TYPES.get(item.get("type", ""), "寻访")
-            note = item.get("summary") or ""
-            entries.append((item.get("open", 0), item.get("end", 0), name, note))
+            note = BANNER_TYPES.get(item.get("type", ""), "寻访")
+            entries.append((item.get("open", 0), item.get("end", 0), note, item.get("summary") or ""))
 
+        entries = [e for e in entries if 0 < (e[1] - e[0]) <= 400 * 86400]
         alive = [e for e in entries if e[1] > now and e[0] <= now]
         if alive:
-            start_at, end_at, name, note = max(alive, key=lambda e: e[0])
-            detail = "还有 %s" % self._fmt_left(end_at - now)
-            if note:
-                detail += " · " + note
-            self.say(name, 9.0, detail)
+            alive.sort(key=lambda e: -e[0])
+            lines = ["%s · 还有 %s" % (e[2], self._fmt_left(e[1] - now)) for e in alive[:8]]
+            self.say("现在开着 %d 个卡池" % len(alive), 12.0, "；".join(lines))
             return
 
         upcoming = [e for e in entries if e[0] > now]
         if upcoming:
-            start_at, end_at, name, note = min(upcoming, key=lambda e: e[0])
-            self.say(name, 9.0, "还有 %s 开启" % self._fmt_left(start_at - now))
+            upcoming.sort(key=lambda e: e[0])
+            self.say(upcoming[0][2], 9.0, "还有 %s 开启" % self._fmt_left(upcoming[0][0] - now))
             return
 
         self.say("卡池数据过期了", 6.0, "右键「刷新卡池 / 活动」试试")
