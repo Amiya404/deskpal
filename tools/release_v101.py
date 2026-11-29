@@ -11,21 +11,24 @@ from upload_github import GitHub  # noqa: E402
 
 TOKEN = os.environ["GITHUB_TOKEN"]
 OWNER, REPO = "Amiya404", "deskpal"
-TAG = "v1.0.1"
-ASSET = r"C:\Users\maxdu\Documents\deepseek-harness\default-workspace\deskpal\dist\DeskPal-1.0.1-win64.zip"
+TAG = "v1.0.2"
+ASSET = r"C:\Users\maxdu\Documents\deepseek-harness\default-workspace\deskpal\dist\DeskPal-1.0.2-win64.zip"
 
-BODY = """可露希尔桌面桌宠 1.0.1
+BODY = """可露希尔桌面桌宠 1.0.2
 
-## 这次更新
+## 这次加了什么
 
-- **卡池面板**：点「卡池到哪天」不再挤在气泡里，改成一个单独的小面板，按结束时间排序，快结束的高亮
-- **面板吸顶**：面板会浮在她头顶，屏幕边缘自动收进来
-- **数据刷新**：启动 12 小时后自动抓一次 PRTS / 游戏数据，右键还能手动刷新
-- **修了一堆小毛病**：专注结束不缩回、日记写不出来、屏保白底
+- **检查更新**：右键菜单里点「检查更新」，有新版本会弹台词提醒你，并把下载页打开
+- 版本号写进 `VERSION`，更新检查走 GitHub API / jsDelivr / raw 三条路，哪条通走哪条
+
+## 关于 1.0.0 / 1.0.1 的老用户
+
+老版本里没有更新检查，所以**还得手动下这一次**。解压覆盖就行，配置在 `%APPDATA%\DeskPal`，不会丢。
+从这版开始，以后有新版本她会自己提醒你。
 
 ## 下载
 
-`DeskPal-1.0.1-win64.zip`，解压双击 `start-deskpal.cmd` 就能用，不需要装 Python。
+`DeskPal-1.0.2-win64.zip`，解压双击 `start-deskpal.cmd`，不用装 Python。
 
 Windows 10 / 11 · 免安装
 
@@ -130,7 +133,7 @@ def main():
         {
             "tag_name": TAG,
             "target_commitish": "main",
-            "name": "DeskPal v1.0.1",
+            "name": "DeskPal v1.0.2",
             "body": BODY,
             "draft": False,
             "prerelease": False,

@@ -20,7 +20,7 @@ import zipfile
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DIST = os.path.join(ROOT, "dist")
 APP = os.path.join(DIST, "DeskPal")
-VERSION = "1.0.1"
+VERSION = "1.0.2"
 
 # stdlib packages DeskPal never imports; dropping them saves ~40 MB
 DROP_STDLIB = [
@@ -92,7 +92,7 @@ def build(python_dir: str) -> str:
         if os.path.isfile(src):
             shutil.copy2(src, APP)
     shutil.copy2(os.path.join(ROOT, "start-deskpal.cmd"), APP)
-    for doc in ("README.md", "LICENSE", "NOTICE.md"):
+    for doc in ("README.md", "LICENSE", "NOTICE.md", "VERSION"):
         path = os.path.join(ROOT, doc)
         if os.path.isfile(path):
             shutil.copy2(path, APP)

@@ -1,5 +1,10 @@
 # DeskPal
 
+> **最新版 v1.0.2** · [**点这里下载**](https://github.com/Amiya404/deskpal/releases/latest)
+>
+> 用过 1.0.0 / 1.0.1 的，手动下新版覆盖一下就行，配置在 `%APPDATA%\DeskPal`，不会丢。
+> 从 1.0.2 开始，桌宠会自己检查更新，有新版会在气泡里提醒你。
+
 [![release](https://img.shields.io/github/v/release/Amiya404/deskpal?color=7edece)](https://github.com/Amiya404/deskpal/releases)
 [![license](https://img.shields.io/github/license/Amiya404/deskpal?color=7edece)](LICENSE)
 [![platform](https://img.shields.io/badge/platform-Windows-0078d4)](https://github.com/Amiya404/deskpal/releases)
@@ -55,6 +60,20 @@
 | `data/banners.json` | `python tools/fetch_data.py`（游戏数据里的卡池时间） |
 
 启动时会自动刷新卡池和活动（12 小时一次），也可以右键「刷新卡池 / 活动」手动更新。
+
+## 更新日志
+
+**v1.0.2**（2026-11-30）
+- 新增「检查更新」：右键菜单里点一下，有新版本会在气泡里提示，并打开下载页
+- 修了点小毛病，版本号也写进 `VERSION` 文件了
+
+**v1.0.1**（2026-11-29）
+- 卡池面板：不再挤在气泡里，单独一个小面板，按结束时间排序，快结束的高亮
+- 面板会浮在她头顶，贴屏幕边缘时自动收进来
+- 启动 12 小时后自动刷新数据，右键也能手动刷
+
+**v1.0.0**（2026-11-28）
+- 第一个版本
 
 ## 授权
 
