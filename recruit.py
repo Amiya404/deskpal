@@ -70,22 +70,24 @@ def _matches(op, tag):
 
 
 def compute(selected, operators=None):
-    """只算你勾的这一组标签，不拆子集、不省略。"""
+    """勾了哪几个标签，就列出命中其中任意一个的干员，按命中数排序。"""
     ops = operators if operators is not None else load_operators()
     if not ops or not selected:
         return []
-    allow_top = "高级资深干员" in selected
     combo = tuple(t for t in TAGS if t in selected)
-    matched = [
-        op
-        for op in ops
-        if (allow_top or op.get("rarity", 0) < 6)
-        and all(_matches(op, tag) for tag in combo)
-    ]
-    if not matched:
+    allow_top = "高级资深干员" in selected
+    scored = []
+    for op in ops:
+        if not allow_top and op.get("rarity", 0) >= 6:
+            continue
+        hits = [tag for tag in combo if _matches(op, tag)]
+        if not hits:
+            continue
+        scored.append((len(hits), op))
+    if not scored:
         return []
-    matched.sort(key=lambda o: (-o["rarity"], o["name"]))
-    return [(combo, matched)]
+    scored.sort(key=lambda pair: (-pair[0], -pair[1]["rarity"], pair[1]["name"]))
+    return [(combo, [op for _, op in scored], [count for count, _ in scored])]
 
 
 def font(size, bold=False):
@@ -160,7 +162,7 @@ gdi32.CreateSolidBrush.restype = wt.HBRUSH
 
 class RecruitWindow:
     WIDTH = 760
-    HEIGHT = 660
+    HEIGHT = 810
 
     def __init__(self, owner=None):
         self.owner = owner
@@ -233,8 +235,7 @@ class RecruitWindow:
         rows = (idx + 3) // 4
         btn_y = top + rows * (chip_h + 10) + 6
         self.buttons = {
-            "calc": (pad, btn_y, pad + 132, btn_y + 42),
-            "clear": (pad + 146, btn_y, pad + 250, btn_y + 42),
+            "clear": (pad, btn_y, pad + 120, btn_y + 42),
         }
         self.results_rect = (pad, btn_y + 54, w - pad, h - 16)
 
@@ -258,7 +259,7 @@ class RecruitWindow:
             tw = draw.textlength(tag, font=self.f_chip)
             draw.text((l + (r - l - tw) / 2, t + (b - t - 21) / 2), tag, font=self.f_chip, fill=color)
 
-        for name, label, primary in (("calc", "算一下", True), ("clear", "清空", False)):
+        for name, label, primary in (("clear", "清空", False),):
             l, t, r, b = self.buttons[name]
             fill = ACCENT if primary else CARD
             draw.rounded_rectangle([l, t, r, b], radius=12, fill=fill)
@@ -277,21 +278,24 @@ class RecruitWindow:
         line_h = 26
         max_w = right - left
         if not self.selected:
-            draw.text((left, top), "先勾几个标签，再点「算一下」。", font=self.f_body, fill=MUTED)
+            draw.text((left, top), "勾标签就会实时出结果，勾得越多越准。", font=self.f_body, fill=MUTED)
             return
         if not self.results:
-            text = "这套标签没有匹配的干员，换几个试试。" if self.computed else "点「算一下」看结果。"
-            draw.text((left, top), text, font=self.f_body, fill=MUTED)
+            draw.text((left, top), "这几个标签没有匹配的干员，换几个试试。", font=self.f_body, fill=MUTED)
             return
 
-        combo, matched = self.results[0]
+        combo, matched, counts = self.results[0]
+        full_hits = sum(1 for c in counts if c == len(combo))
         floor = min(o["rarity"] for o in matched)
-        head = "保底 %s   %s（%d 人）" % ("★" * floor, " + ".join(combo), len(matched))
+        head = "共 %d 人   %s   （全中 %d 人，保底 %s）" % (
+            len(matched), " + ".join(combo), full_hits, "★" * floor
+        )
 
         lines = [(head, self.f_body, ACCENT if floor >= 4 else TEXT, 0)]
         current = ""
-        for index, op in enumerate(matched):
-            piece = op["name"] + ("、" if index < len(matched) - 1 else "")
+        for index, (op, hits) in enumerate(zip(matched, counts)):
+            piece = "%s(%d)" % (op["name"], hits)
+            piece += "、" if index < len(matched) - 1 else ""
             if current and draw.textlength(current + piece, font=self.f_small) > max_w - 16:
                 lines.append((current, self.f_small, MUTED, 14))
                 current = piece
@@ -355,15 +359,13 @@ class RecruitWindow:
                         self.selected.discard(value)
                     else:
                         self.selected.add(value)
+                    selected = [t for t in TAGS if t in self.selected]
+                    self.results = compute(selected, self.operators)
+                    self.computed = True
                     self.scroll = 0
                     user32.InvalidateRect(hwnd, None, True)
                 elif kind == "button":
-                    if value == "calc":
-                        selected = [t for t in TAGS if t in self.selected]
-                        self.results = compute(selected, self.operators)
-                        self.computed = True
-                        self.scroll = 0
-                    else:
+                    if value == "clear":
                         self.selected.clear()
                         self.results = []
                         self.computed = False
