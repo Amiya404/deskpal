@@ -95,6 +95,18 @@ def upload_asset(upload_url_base, asset_path):
     sock.close()
     head_bytes, _, rest = data.partition(b"\r\n\r\n")
     status = int(head_bytes.split(b"\r\n")[0].split()[1])
+    if b"transfer-encoding: chunked" in head_bytes.lower():
+        out = b""
+        while rest:
+            line, _, rest = rest.partition(b"\r\n")
+            if not line:
+                break
+            size = int(line.split(b";")[0], 16)
+            if size == 0:
+                break
+            out += rest[:size]
+            rest = rest[size + 2:]
+        rest = out
     text = rest.decode("utf-8", "replace")
     if status >= 400:
         raise RuntimeError("upload -> %s %s" % (status, text[:400]))

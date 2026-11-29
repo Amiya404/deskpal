@@ -8,7 +8,7 @@
 
 <img src="docs/preview.gif" width="320">
 
-**下载**：[Releases](https://github.com/Amiya404/deskpal/releases) 里下 `DeskPal-1.0.0-win64.zip`，解压双击 `start-deskpal.cmd`，不用装 Python。
+**下载**：[Releases](https://github.com/Amiya404/deskpal/releases) 里下 `DeskPal-1.0.1-win64.zip`，解压双击 `start-deskpal.cmd`，不用装 Python。
 
 ## 能干什么
 
@@ -24,7 +24,7 @@
 
 ## 跑起来
 
-解压 `DeskPal-1.0.0-win64.zip`，双击 `start-deskpal.cmd`。
+解压 `DeskPal-1.0.1-win64.zip`，双击 `start-deskpal.cmd`。
 
 右键菜单里能换皮肤、开关机自启、看陪伴时长。
 
