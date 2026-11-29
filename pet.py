@@ -942,48 +942,73 @@ class Pet:
         self._hud_key = key
         self.hud_layer = self._premultiply(self._draw_hud(key[0], remaining, total))
 
+    def _hud_icon(self, mode):
+        name = "bargain" if mode == "focus" else "sold_out"
+        cache = getattr(self, "_hud_icon_cache", None)
+        if cache is None:
+            cache = {}
+            self._hud_icon_cache = cache
+        if name in cache:
+            return cache[name]
+        image = None
+        path = self.stickers.get(name)
+        if path:
+            try:
+                image = Image.open(path).convert("RGBA")
+            except Exception:
+                image = None
+        cache[name] = image
+        return image
+
     def _draw_hud(self, mode, remaining, total):
         canvas = Image.new("RGBA", (self.width, self.bubble_h), (0, 0, 0, 0))
         draw = ImageDraw.Draw(canvas)
-        pill_w = min(int(300 * self.scale), self.width - 30)
-        pill_h = int(58 * self.scale)
+        pill_w = min(int(372 * self.scale), self.width - 20)
+        pill_h = int(76 * self.scale)
         left = (self.width - pill_w) // 2
-        top = 6
+        top = 4
         draw.rounded_rectangle(
-            [left, top, left + pill_w, top + pill_h], radius=12, fill=(24, 27, 36, 236)
+            [left, top, left + pill_w, top + pill_h], radius=16, fill=(24, 27, 36, 240)
         )
         draw.rounded_rectangle(
             [left, top, left + pill_w, top + pill_h],
-            radius=12,
-            outline=(255, 255, 255, 36),
+            radius=16,
+            outline=(255, 255, 255, 40),
             width=1,
         )
+
         minutes, seconds = divmod(remaining, 60)
         clock = "%02d:%02d" % (minutes, seconds)
-        label = "专注 %s" % clock if mode == "focus" else "休息 %s" % clock
+        label = ("专注 %s" if mode == "focus" else "休息 %s") % clock
+
+        text_left = left + int(14 * self.scale)
+        icon = self._hud_icon(mode)
+        if icon is not None:
+            icon_h = pill_h - int(18 * self.scale)
+            ratio = icon_h / float(icon.height)
+            icon_img = icon.resize((max(1, int(icon.width * ratio)), icon_h), Image.LANCZOS)
+            canvas.alpha_composite(icon_img, (left + int(8 * self.scale), top + int(9 * self.scale)))
+            text_left = left + int(8 * self.scale) + icon_img.width + int(10 * self.scale)
+
+        right_pad = int(16 * self.scale)
         text_w = draw.textlength(label, font=self.font_hud)
-        draw.text(
-            (left + (pill_w - text_w) / 2, top + int(8 * self.scale)),
-            label,
-            font=self.font_hud,
-            fill=(232, 240, 250, 240),
-        )
-        bar_l = left + 14
-        bar_r = left + pill_w - 14
-        bar_y = top + pill_h - 13
-        draw.rounded_rectangle(
-            [bar_l, bar_y, bar_r, bar_y + 5], radius=3, fill=(255, 255, 255, 46)
-        )
+        text_x = text_left + max(0, (left + pill_w - right_pad - text_left - text_w) / 2)
+        draw.text((text_x, top + int(6 * self.scale)), label, font=self.font_hud, fill=(232, 240, 250, 245))
+
+        bar_l = left + int(16 * self.scale)
+        bar_r = left + pill_w - int(16 * self.scale)
+        bar_y = top + pill_h - int(17 * self.scale)
+        draw.rounded_rectangle([bar_l, bar_y, bar_r, bar_y + 7], radius=4, fill=(255, 255, 255, 46))
         if total > 0:
             ratio = max(0.0, min(1.0, 1.0 - remaining / float(total)))
-            fill_r = bar_l + max(6, (bar_r - bar_l) * ratio)
+            fill_r = bar_l + max(8, (bar_r - bar_l) * ratio)
             if mode == "focus":
-                color = (126, 222, 206, 238)
+                color = (126, 222, 206, 240)
                 if remaining <= 60 and int(remaining) % 2 == 0:
-                    color = (255, 120, 120, 245)
+                    color = (255, 120, 120, 248)
             else:
-                color = (255, 199, 120, 238)
-            draw.rounded_rectangle([bar_l, bar_y, fill_r, bar_y + 6], radius=3, fill=color)
+                color = (255, 199, 120, 240)
+            draw.rounded_rectangle([bar_l, bar_y, fill_r, bar_y + 7], radius=4, fill=color)
         return canvas
 
     def _complete_focus(self):
