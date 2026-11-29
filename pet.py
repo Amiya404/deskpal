@@ -24,6 +24,7 @@ import winsound
 from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 import recruit
+import screensaver
 
 wininet = ctypes.windll.wininet
 wininet.InternetGetConnectedState.argtypes = [ctypes.POINTER(ctypes.c_ulong), ctypes.c_ulong]
@@ -568,6 +569,7 @@ class Pet:
         self.stats = SystemStats()
         self._running = True
         self.recruit_window = None
+        self.saver = None
         self.banners = self._load_banners()
         self.gacha = self._load_gacha()
         self.events = self._load_data("events_prts.json")
@@ -975,6 +977,7 @@ class Pet:
                         winsound.MessageBeep(winsound.MB_ICONASTERISK)
                     except Exception:
                         pass
+                self._stop_saver()
                 self._set_pet_scale(1.0)
                 self.say(random.choice(self.skin.lines.get("break_end") or ["休息结束，回来干活啦！"]), 6.0)
             else:
@@ -996,6 +999,24 @@ class Pet:
             return
         self._hud_key = key
         self.hud_layer = self._premultiply(self._draw_hud(key[0], remaining, total))
+
+    def _start_saver(self):
+        path = os.path.join(self.skin.dir, "stickers", "focus_card.png")
+        if not os.path.isfile(path):
+            return
+        try:
+            if self.saver is None:
+                self.saver = screensaver.Screensaver(path, width=int(170 * self.scale))
+            self.saver.start()
+        except Exception:
+            self.saver = None
+
+    def _stop_saver(self):
+        if self.saver is not None:
+            try:
+                self.saver.stop()
+            except Exception:
+                pass
 
     def _hud_icon(self, mode):
         name = "bargain" if mode == "focus" else "sold_out"
@@ -1201,6 +1222,7 @@ class Pet:
             self.focus_total = 0.0
             self.hud_layer = None
             self._hud_key = None
+            self._stop_saver()
             self._set_pet_scale(1.0)
             self._set_state("idle")
             self.say(random.choice(self.skin.lines.get("focus_abandon") or ["行，这轮就记 %d 分钟，下次补上。" % spent]), 5.0, "这轮记了 %d 分钟" % spent)
@@ -1215,6 +1237,7 @@ class Pet:
         self.focus_until = self.focus_started + self.focus_total
         self._set_state("focus")
         self._set_pet_scale(1.3)
+        self._start_saver()
         clip = self.skin.loop_clip("happy")
         if clip:
             self.state = "click"
@@ -1637,6 +1660,7 @@ class Pet:
                 return 0
 
             if msg == WM_CLOSE:
+                self._stop_saver()
                 self.cfg["x"], self.cfg["y"] = self.x, self.y
                 save_config(self.cfg)
                 user32.DestroyWindow(hwnd)
