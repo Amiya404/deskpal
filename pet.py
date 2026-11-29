@@ -1452,6 +1452,65 @@ class Pet:
             self.one_shot = True
             self._prefetch(self.clip)
 
+    # ---------- 系统事件 / 日记 ----------
+    def _poll_system(self, now):
+        try:
+            state = wininet.InternetGetConnectedState(ctypes.byref(ctypes.c_ulong(0)), 0)
+        except Exception:
+            state = 1
+        if self._net_ok is None:
+            self._net_ok = bool(state)
+        elif self._net_ok and not state and now - self._net_down_said > 300:
+            self._net_ok = False
+            self._net_down_said = now
+            self.say(random.choice(self.skin.lines.get("net_lost") or ["世界上最远的距离是没有网络。。"]), 7.0)
+        elif not self._net_ok and state:
+            self._net_ok = True
+
+        power = SYSTEM_POWER_STATUS()
+        if kernel32.GetSystemPowerStatus(ctypes.byref(power)):
+            low = power.ACLineStatus == 0 and power.BatteryLifePercent != 255 and power.BatteryLifePercent < 20
+            if low and not self._battery_low:
+                self._battery_low = True
+                self.say(random.choice(self.skin.lines.get("battery_low") or ["博士！博士！没电了！！"]), 8.0)
+            elif not low and power.ACLineStatus == 1:
+                self._battery_low = False
+
+        if now - self._last_diary > 600:
+            self._last_diary = now
+            self._write_diary()
+
+    def _write_diary(self):
+        today = time.strftime("%Y-%m-%d")
+        clicks = int((self.cfg.get("click_day") or {}).get("n", 0))
+        focus = self._focus_stats()
+        line = "%s  戳了 %d 次，专注 %d 轮（%d 分钟），心情 %d" % (
+            today, clicks, int(focus.get("rounds", 0)), int(focus.get("minutes", 0)), int(self.mood)
+        )
+        earliest = os.path.join(BASE, "日记.md")
+        newest = os.path.join(app_data_dir(), "日记.md")
+        old = ""
+        for path in (earliest, newest):
+            try:
+                if os.path.isfile(path):
+                    with io.open(path, "r", encoding="utf-8") as fh:
+                        old = fh.read()
+                    break
+            except Exception:
+                continue
+        rows = [item for item in old.splitlines() if item.strip() and not item.startswith(today)]
+        rows.append(line)
+        body = "\n".join(rows) + "\n"
+        for path in (newest, earliest):
+            try:
+                tmp = path + ".tmp"
+                with io.open(tmp, "w", encoding="utf-8") as fh:
+                    fh.write(body)
+                os.replace(tmp, path)
+                return
+            except Exception:
+                continue
+
     def _touch_day(self):
         today = time.strftime("%Y-%m-%d")
         days = self.cfg.get("days") or []
