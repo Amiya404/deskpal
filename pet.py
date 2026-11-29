@@ -1001,7 +1001,7 @@ class Pet:
         self.hud_layer = self._premultiply(self._draw_hud(key[0], remaining, total))
 
     def _start_saver(self):
-        path = os.path.join(self.skin.dir, "stickers", "focus_card.png")
+        path = os.path.join(self.skin.dir, "stickers", "focus_card_cut.png")
         if not os.path.isfile(path):
             return
         try:
