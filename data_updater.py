@@ -107,16 +107,40 @@ def update_all(data_dir: str) -> dict:
         html = _fetch("寻访一览")
         banners = parse_gacha(html)
         if banners:
-            _write(os.path.join(data_dir, "gacha_prts.json"), banners)
-            result["gacha"] = len(banners)
+            path = os.path.join(data_dir, "gacha_prts.json")
+            merged = {}
+            if os.path.isfile(path):
+                try:
+                    with open(path, "r", encoding="utf-8") as fh:
+                        for item in json.load(fh):
+                            merged[item.get("name")] = item
+                except Exception:
+                    merged = {}
+            for item in banners:
+                merged[item.get("name")] = item
+            out = sorted(merged.values(), key=lambda b: b.get("start", 0))
+            _write(path, out)
+            result["gacha"] = len(out)
     except Exception:
         pass
     try:
         html = _fetch("活动一览")
         events = parse_events(html)
         if events:
-            _write(os.path.join(data_dir, "events_prts.json"), events)
-            result["events"] = len(events)
+            path = os.path.join(data_dir, "events_prts.json")
+            merged = {}
+            if os.path.isfile(path):
+                try:
+                    with open(path, "r", encoding="utf-8") as fh:
+                        for item in json.load(fh):
+                            merged[item.get("name")] = item
+                except Exception:
+                    merged = {}
+            for item in events:
+                merged[item.get("name")] = item
+            out = sorted(merged.values(), key=lambda e: e.get("start", 0))
+            _write(path, out)
+            result["events"] = len(out)
     except Exception:
         pass
     result["ok"] = bool(result["gacha"] or result["events"])
