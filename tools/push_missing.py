@@ -10,8 +10,9 @@ from upload_github import GitHub  # noqa: E402
 TOKEN = os.environ["GITHUB_TOKEN"]
 OWNER, REPO = "Amiya404", "deskpal"
 ROOT = r"C:\Users\maxdu\Documents\deepseek-harness\default-workspace\deskpal"
-SKIP_DIRS = {".git", "dist", "runtime", "__pycache__", "tools/ffmpeg", "tools/_promo_frames"}
 SKIP_EXT = {".mp4", ".pyc", ".log"}
+SKIP_FILES = {"error.log", "config.json", "portable.flag", "\u65e5\u8bb0.md"}
+SKIP_DIRS = {".git", "dist", "runtime", "__pycache__", "ffmpeg", "_promo_frames"}
 MAX_MB = 40
 
 
@@ -36,42 +37,40 @@ def main():
         rel_base = os.path.relpath(base, ROOT).replace("\\", "/")
         dirs[:] = [
             d for d in dirs
-            if d not in (".git", "dist", "runtime", "__pycache__")
+            if d not in SKIP_DIRS
             and not d.startswith("profile-github")
-            and not (rel_base == "tools" and d == "ffmpeg")
-            and not (rel_base == "tools" and d.startswith("_"))
+            and not d.startswith(".")
         ]
         for name in names:
-            full = os.path.join(base, name)
-            rel = os.path.relpath(full, ROOT).replace("\\", "/")
+            if name in SKIP_FILES:
+                continue
+            if name.startswith("_") and rel_base == "tools":
+                continue
             if os.path.splitext(name)[1].lower() in SKIP_EXT:
                 continue
-            if rel in ("error.log", "config.json", "portable.flag"):
-                continue
-            size = os.path.getsize(full)
-            if size > MAX_MB * 1048576:
+            full = os.path.join(base, name)
+            rel = os.path.relpath(full, ROOT).replace("\\", "/")
+            if os.path.getsize(full) > MAX_MB * 1048576:
                 print("跳过(过大)", rel)
                 continue
             data = open(full, "rb").read()
             if remote.get(rel) == blob_sha(data):
                 continue
             todo.append((rel, data))
-    print("待推送", len(todo))
-    for rel, data in todo:
-        print("  +", rel, round(len(data) / 1024), "KB")
 
+    print("待推送", len(todo))
     if not todo:
         print("已经一致，不需要推送")
         return
 
     entries = []
     for rel, data in todo:
+        print("  +", rel, round(len(data) / 1024), "KB")
         blob = gh.request(
             "POST", "/repos/%s/%s/git/blobs" % (OWNER, REPO),
             {"content": base64.b64encode(data).decode("ascii"), "encoding": "base64"},
         )
         entries.append({"path": rel, "mode": "100644", "type": "blob", "sha": blob["sha"]})
-        print("  blob ok", rel)
 
     new_tree = gh.request(
         "POST", "/repos/%s/%s/git/trees" % (OWNER, REPO),
@@ -79,7 +78,7 @@ def main():
     )
     new_commit = gh.request(
         "POST", "/repos/%s/%s/git/commits" % (OWNER, REPO),
-        {"message": "chore: 同步最新文件（卡池面板、宣传物料、文案清单）", "tree": new_tree["sha"], "parents": [head]},
+        {"message": "chore: 同步最新文件", "tree": new_tree["sha"], "parents": [head]},
     )
     gh.request(
         "PATCH", "/repos/%s/%s/git/refs/heads/main" % (OWNER, REPO), {"sha": new_commit["sha"]}
