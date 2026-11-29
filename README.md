@@ -6,7 +6,7 @@
 
 卫戍的那个小可露希尔太可爱了，遂弄了个小可露希尔桌宠这样一天都能看着她在那晃，可爱的可露希尔姐姐让你心动了吗
 
-<img src="docs/cover.png" width="280">
+<img src="docs/preview.gif" width="320">
 
 **下载**：[Releases](https://github.com/Amiya404/deskpal/releases) 里下 `DeskPal-1.0.0-win64.zip`，解压双击 `start-deskpal.cmd`，不用装 Python。
 
