@@ -1350,36 +1350,39 @@ class Pet:
 
     def _show_banners(self):
         now = time.time()
-        # 优先用 PRTS 的卡池（带 UP 干员）
-        alive = [b for b in self.gacha if b["start"] <= now < b["end"]]
+        entries = []
+        for item in self.gacha:
+            name = item.get("name") or "寻访"
+            note = ""
+            if item.get("up6"):
+                note = "UP：" + "、".join(item["up6"][:4])
+            entries.append((item.get("start", 0), item.get("end", 0), name, note))
+        for item in self.banners:
+            name = BANNER_TYPES.get(item.get("type", ""), "寻访")
+            note = item.get("summary") or ""
+            entries.append((item.get("open", 0), item.get("end", 0), name, note))
+
+        alive = [e for e in entries if e[1] > now and e[0] <= now]
         if alive:
-            cur = max(alive, key=lambda b: b["start"])
-            up = "、".join(cur["up6"][:4])
-            detail = "还有 %s" % self._fmt_left(cur["end"] - now)
-            if up:
-                detail += " · UP：" + up
-                if len(cur["up6"]) > 4:
-                    detail += " 等 %d 人" % len(cur["up6"])
-            self.say(cur["name"], 9.0, detail)
+            start_at, end_at, name, note = max(alive, key=lambda e: e[0])
+            detail = "还有 %s" % self._fmt_left(end_at - now)
+            if note:
+                detail += " · " + note
+            self.say(name, 9.0, detail)
             return
 
-        if not self.banners:
-            self.say("卡池数据没读到", 6.0, "跑一下 tools/fetch_data.py")
-            return
-        upcoming = [b for b in self.banners if b["open"] > now]
+        upcoming = [e for e in entries if e[0] > now]
         if upcoming:
-            nxt = min(upcoming, key=lambda b: b["open"])
-            label = BANNER_TYPES.get(nxt.get("type", ""), "寻访")
-            self.say(nxt.get("name") or label, 9.0,
-                     "%s · 还有 %s 开启" % (label, self._fmt_left(nxt["open"] - now)))
-        else:
-            self.say("卡池数据过期了", 6.0, "跑一下 tools/fetch_data.py 更新")
+            start_at, end_at, name, note = min(upcoming, key=lambda e: e[0])
+            self.say(name, 9.0, "还有 %s 开启" % self._fmt_left(start_at - now))
+            return
 
-    # ---------- 心情 / 投喂 / 表情 ----------
+        self.say("卡池数据过期了", 6.0, "右键「刷新卡池 / 活动」试试")
+
     def _load_stickers(self):
         folder = os.path.join(self.skin.dir, "stickers")
         found = {}
-        for name in ("sold_out", "bargain", "sold_out_cut"):
+        for name in ("sold_out", "bargain"):
             path = os.path.join(folder, name + ".png")
             if os.path.isfile(path):
                 found[name] = path
@@ -1448,65 +1451,6 @@ class Pet:
             self.index = 0
             self.one_shot = True
             self._prefetch(self.clip)
-
-    # ---------- 系统事件 / 日记 ----------
-    def _poll_system(self, now):
-        try:
-            state = wininet.InternetGetConnectedState(ctypes.byref(ctypes.c_ulong(0)), 0)
-        except Exception:
-            state = 1
-        if self._net_ok is None:
-            self._net_ok = bool(state)
-        elif self._net_ok and not state and now - self._net_down_said > 300:
-            self._net_ok = False
-            self._net_down_said = now
-            self.say(random.choice(self.skin.lines.get("net_lost") or ["世界上最远的距离是没有网络。。"]), 7.0)
-        elif not self._net_ok and state:
-            self._net_ok = True
-
-        power = SYSTEM_POWER_STATUS()
-        if kernel32.GetSystemPowerStatus(ctypes.byref(power)):
-            low = power.ACLineStatus == 0 and power.BatteryLifePercent != 255 and power.BatteryLifePercent < 20
-            if low and not self._battery_low:
-                self._battery_low = True
-                self.say(random.choice(self.skin.lines.get("battery_low") or ["博士！博士！没电了！！"]), 8.0)
-            elif not low and power.ACLineStatus == 1:
-                self._battery_low = False
-
-        if now - self._last_diary > 600:
-            self._last_diary = now
-            self._write_diary()
-
-    def _write_diary(self):
-        today = time.strftime("%Y-%m-%d")
-        clicks = int((self.cfg.get("click_day") or {}).get("n", 0))
-        focus = self._focus_stats()
-        line = "%s  戳了 %d 次，专注 %d 轮（%d 分钟），心情 %d" % (
-            today, clicks, int(focus.get("rounds", 0)), int(focus.get("minutes", 0)), int(self.mood)
-        )
-        earliest = os.path.join(BASE, "日记.md")
-        newest = os.path.join(app_data_dir(), "日记.md")
-        old = ""
-        for path in (earliest, newest):
-            try:
-                if os.path.isfile(path):
-                    with io.open(path, "r", encoding="utf-8") as fh:
-                        old = fh.read()
-                    break
-            except Exception:
-                continue
-        rows = [item for item in old.splitlines() if item.strip() and not item.startswith(today)]
-        rows.append(line)
-        body = "\n".join(rows) + "\n"
-        for path in (newest, earliest):
-            try:
-                tmp = path + ".tmp"
-                with io.open(tmp, "w", encoding="utf-8") as fh:
-                    fh.write(body)
-                os.replace(tmp, path)
-                return
-            except Exception:
-                continue
 
     def _touch_day(self):
         today = time.strftime("%Y-%m-%d")
