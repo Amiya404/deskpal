@@ -10,25 +10,38 @@ import socketserver
 import sys
 
 PORT = 8899
+# 每个域名给一串候选 IP，谁先连上就用谁（GitHub 的 IP 经常变，单个写死容易挂）
 MAP = {
-    "github.com": "140.82.112.4",
-    "www.github.com": "140.82.112.4",
-    "api.github.com": "140.82.112.6",
-    "codeload.github.com": "140.82.112.9",
-    "gist.github.com": "140.82.112.4",
-    "github.githubassets.com": "185.199.108.154",
-    "collector.github.com": "140.82.112.9",
-    "avatars.githubusercontent.com": "185.199.108.133",
-    "raw.githubusercontent.com": "185.199.108.133",
-    "objects.githubusercontent.com": "185.199.108.133",
-    "user-images.githubusercontent.com": "185.199.108.133",
-    "camo.githubusercontent.com": "185.199.108.133",
-    "github-cloud.s3.amazonaws.com": "52.216.0.0",
+    "github.com": ["20.205.243.166", "140.82.112.4", "140.82.113.4", "140.82.114.4"],
+    "www.github.com": ["20.205.243.166", "140.82.112.4"],
+    "api.github.com": ["20.205.243.168", "140.82.112.6", "140.82.113.6"],
+    "codeload.github.com": ["20.205.243.166", "140.82.112.9"],
+    "gist.github.com": ["20.205.243.166", "140.82.112.4"],
+    "github.githubassets.com": ["185.199.108.154", "185.199.109.154"],
+    "collector.github.com": ["20.205.243.166"],
+    "avatars.githubusercontent.com": ["185.199.108.133", "185.199.109.133"],
+    "raw.githubusercontent.com": ["185.199.108.133", "185.199.109.133"],
+    "objects.githubusercontent.com": ["185.199.108.133"],
+    "user-images.githubusercontent.com": ["185.199.108.133"],
+    "camo.githubusercontent.com": ["185.199.108.133"],
+    "uploads.github.com": ["172.182.252.130"],
+    "github-cloud.s3.amazonaws.com": ["52.216.0.0"],
 }
 
 
-def resolve(host: str) -> str:
-    return MAP.get(host.lower(), host)
+def resolve(host: str):
+    """返回可用的 IP 列表（先测连通性，都不行就按原样返回）。"""
+    candidates = MAP.get(host.lower())
+    if not candidates:
+        return [host]
+    for ip in candidates:
+        try:
+            probe = socket.create_connection((ip, 443), timeout=2.5)
+            probe.close()
+            return [ip] + [x for x in candidates if x != ip]
+        except Exception:
+            continue
+    return candidates
 
 
 class Tunnel(socketserver.BaseRequestHandler):
@@ -52,7 +65,15 @@ class Tunnel(socketserver.BaseRequestHandler):
                 return
             host, _, port = target.partition(":")
             port = int(port or 443)
-            upstream = socket.create_connection((resolve(host), port), timeout=20)
+            upstream = None
+            for ip in resolve(host):
+                try:
+                    upstream = socket.create_connection((ip, port), timeout=8)
+                    break
+                except Exception:
+                    continue
+            if upstream is None:
+                raise OSError("no route for %s" % host)
         except Exception:
             try:
                 client.sendall(b"HTTP/1.1 502 Bad Gateway\r\n\r\n")

@@ -5,3 +5,6 @@ __pycache__/
 error.log
 portable.flag
 profile-*/
+tools/ffmpeg/
+tools/ffmpeg.zip
+docs/*.mp4
