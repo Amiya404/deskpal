@@ -16,7 +16,7 @@
   <img src="docs/shot_focus.png" width="240">
 </p>
 
-**下载**：[Releases](https://github.com/Amiya404/deskpal/releases/latest) 里下 `DeskPal-1.0.1-win64.zip`，解压双击 `start-deskpal.cmd`，不用装 Python。
+**下载**：[Releases](https://github.com/Amiya404/deskpal/releases/latest) 里下 `DeskPal-1.0.2-win64.zip`，解压双击 `start-deskpal.cmd`，不用装 Python。
 
 ## 能干什么
 
