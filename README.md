@@ -43,6 +43,8 @@
 | `data/events_prts.json` | `python tools/fetch_events.py`（PRTS 活动一览） |
 | `data/banners.json` | `python tools/fetch_data.py`（游戏数据里的卡池时间） |
 
+启动时会自动刷新卡池和活动（12 小时一次），也可以右键「刷新卡池 / 活动」手动更新。
+
 ## 授权
 
 代码 MIT。角色素材版权归鹰角网络，仅供个人学习交流，别商用。详见 [NOTICE.md](NOTICE.md)。
