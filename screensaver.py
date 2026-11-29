@@ -10,7 +10,7 @@ import os
 import threading
 import time
 
-from PIL import Image
+from PIL import Image, ImageChops
 
 user32 = ctypes.windll.user32
 gdi32 = ctypes.windll.gdi32
@@ -108,14 +108,11 @@ user32.LoadCursorW.argtypes = [wt.HINSTANCE, ctypes.c_void_p]
 
 
 def _premultiply(image: Image.Image) -> bytes:
-    data = bytearray(image.tobytes())
-    for i in range(3, len(data), 4):
-        alpha = data[i]
-        if alpha != 255:
-            data[i - 3] = data[i - 3] * alpha // 255
-            data[i - 2] = data[i - 2] * alpha // 255
-            data[i - 1] = data[i - 1] * alpha // 255
-    return bytes(data)
+    r, g, b, a = image.split()
+    return Image.merge(
+        "RGBA",
+        (ImageChops.multiply(b, a), ImageChops.multiply(g, a), ImageChops.multiply(r, a), a),
+    ).tobytes()
 
 
 class Screensaver:
