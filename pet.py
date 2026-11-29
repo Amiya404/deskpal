@@ -24,6 +24,7 @@ import winsound
 from PIL import Image, ImageChops, ImageDraw, ImageFont
 
 import data_updater
+import infopanel
 import recruit
 import screensaver
 
@@ -571,6 +572,7 @@ class Pet:
         self._running = True
         self.recruit_window = None
         self.saver = None
+        self.panel = None
         self.banners = self._load_banners()
         self.gacha = self._load_gacha()
         self.events = self._load_data("events_prts.json")
@@ -1352,29 +1354,37 @@ class Pet:
         now = time.time()
         entries = []
         for item in self.gacha:
-            note = ""
-            if item.get("up6"):
-                note = "UP " + "、".join(item["up6"][:3])
-            entries.append((item.get("start", 0), item.get("end", 0), item.get("name") or "寻访", note))
+            entries.append((item.get("start", 0), item.get("end", 0), item.get("name") or "寻访"))
         for item in self.banners:
-            note = BANNER_TYPES.get(item.get("type", ""), "寻访")
-            entries.append((item.get("open", 0), item.get("end", 0), note, item.get("summary") or ""))
+            entries.append(
+                (item.get("open", 0), item.get("end", 0), BANNER_TYPES.get(item.get("type", ""), "寻访"))
+            )
 
         entries = [e for e in entries if 0 < (e[1] - e[0]) <= 400 * 86400]
         alive = [e for e in entries if e[1] > now and e[0] <= now]
-        if alive:
-            alive.sort(key=lambda e: -e[0])
-            lines = ["%s · 还有 %s" % (e[2], self._fmt_left(e[1] - now)) for e in alive[:8]]
+        if not alive:
+            upcoming = [e for e in entries if e[0] > now]
+            if upcoming:
+                upcoming.sort(key=lambda e: e[0])
+                self.say(upcoming[0][2], 9.0, "还有 %s 开启" % self._fmt_left(upcoming[0][0] - now))
+            else:
+                self.say("卡池数据过期了", 6.0, "右键「刷新卡池 / 活动」试试")
+            return
+
+        alive.sort(key=lambda e: e[1])
+        rows = []
+        for start_at, end_at, name in alive[:12]:
+            end_text = datetime.datetime.fromtimestamp(end_at).strftime("%m-%d %H:%M")
+            left_text = self._fmt_left(end_at - now)
+            rows.append((name, end_text, left_text, end_at - now < 86400))
+
+        if self.panel is None:
+            self.panel = infopanel.InfoPanel()
+        try:
+            self.panel.show("现在开着 %d 个卡池" % len(alive), rows)
+        except Exception:
+            lines = ["%s · 还有 %s" % (r[0], r[2]) for r in rows[:8]]
             self.say("现在开着 %d 个卡池" % len(alive), 12.0, "；".join(lines))
-            return
-
-        upcoming = [e for e in entries if e[0] > now]
-        if upcoming:
-            upcoming.sort(key=lambda e: e[0])
-            self.say(upcoming[0][2], 9.0, "还有 %s 开启" % self._fmt_left(upcoming[0][0] - now))
-            return
-
-        self.say("卡池数据过期了", 6.0, "右键「刷新卡池 / 活动」试试")
 
     def _load_stickers(self):
         folder = os.path.join(self.skin.dir, "stickers")
