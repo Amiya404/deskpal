@@ -14,6 +14,8 @@ import io
 import json
 import os
 import datetime
+import re
+import webbrowser
 import random
 import subprocess
 import sys
@@ -22,6 +24,15 @@ import time
 import winsound
 
 from PIL import Image, ImageChops, ImageDraw, ImageFont
+
+APP_VERSION = "1.0.2"
+RELEASES_API = "https://api.github.com/repos/Amiya404/deskpal/releases/latest"
+DOWNLOAD_PAGE = "https://github.com/Amiya404/deskpal/releases/latest"
+UPDATE_SOURCES = (
+    RELEASES_API,
+    "https://cdn.jsdelivr.net/gh/Amiya404/deskpal@main/VERSION",
+    "https://raw.githubusercontent.com/Amiya404/deskpal/main/VERSION",
+)
 
 import data_updater
 import infopanel
@@ -1597,6 +1608,59 @@ class Pet:
         names = [ACHIEVEMENT_NAMES.get(k, k) for k in got]
         self.say("已解锁 %d 个成就" % len(names), 9.0, "、".join(names[:4]))
 
+    def _check_update(self, manual=False):
+        def work():
+            import urllib.request
+
+            tag = ""
+            url = DOWNLOAD_PAGE
+            for source in UPDATE_SOURCES:
+                try:
+                    request = urllib.request.Request(source, headers={"User-Agent": "DeskPal/" + APP_VERSION})
+                    with urllib.request.urlopen(request, timeout=8) as response:
+                        body = response.read().decode("utf-8", "replace").strip()
+                    if source == RELEASES_API:
+                        info = json.loads(body)
+                        tag = (info.get("tag_name") or "").lstrip("v")
+                        url = info.get("html_url") or DOWNLOAD_PAGE
+                    else:
+                        tag = body.splitlines()[0].lstrip("v")
+                    if tag:
+                        break
+                except Exception:
+                    continue
+
+            if not tag:
+                if manual:
+                    self.say("连不上 GitHub，博士你是不是又断网了", 6.0, "过会儿再点「检查更新」试试")
+                return
+
+            self.latest_version = tag
+            self.latest_url = url
+            self.cfg["last_update_check"] = time.time()
+            save_config(self.cfg)
+
+            def parts(value):
+                return [int(x) for x in re.findall(r"\d+", value)[:3]]
+
+            try:
+                has_new = parts(tag) > parts(APP_VERSION)
+            except Exception:
+                has_new = False
+
+            if has_new:
+                self.say(
+                    "新的 %s 出了，博士" % tag,
+                    10.0,
+                    "右键「检查更新」去拿，我不负责帮你自动换装的",
+                )
+                if manual:
+                    webbrowser.open(url)
+            elif manual:
+                self.say("已经是最新的了（%s）" % APP_VERSION, 5.0, "你居然会主动检查更新，博士")
+
+        threading.Thread(target=work, daemon=True).start()
+
     def _about(self):
         started = float(self.cfg.get("first_run") or time.time())
         minutes = int((time.time() - started) // 60)
@@ -1752,6 +1816,7 @@ class Pet:
         user32.AppendMenuW(menu, 0, 4, "让可露希尔说句话")
         user32.AppendMenuW(menu, MF_SEPARATOR, 0, None)
         user32.AppendMenuW(menu, MF_CHECKED if self.cfg.get("autostart") else 0, 5, "开机自动上班")
+        user32.AppendMenuW(menu, 0, 19, "检查更新")
         user32.AppendMenuW(menu, 0, 6, "关于可露希尔")
         user32.AppendMenuW(menu, MF_SEPARATOR, 0, None)
         user32.AppendMenuW(menu, 0, 1, "下班了（退出）")
@@ -1809,6 +1874,8 @@ class Pet:
             set_autostart(enabled)
             save_config(self.cfg)
             self.say("成交！以后开机我自己来上班~" if enabled else "行，那我就不自动上班了（记得叫我）", 4.0)
+        elif command == 19:
+            self._check_update(manual=True)
         elif command == 6:
             self._about()
         elif command == 200:
