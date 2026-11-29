@@ -1006,7 +1006,7 @@ class Pet:
             return
         try:
             if self.saver is None:
-                self.saver = screensaver.Screensaver(path, width=int(170 * self.scale))
+                self.saver = screensaver.Screensaver(path, width=int(280 * self.scale))
             self.saver.start()
         except Exception:
             self.saver = None
@@ -1019,7 +1019,7 @@ class Pet:
                 pass
 
     def _hud_icon(self, mode):
-        name = "bargain" if mode == "focus" else "sold_out"
+        name = "sold_out_cut"
         cache = getattr(self, "_hud_icon_cache", None)
         if cache is None:
             cache = {}
@@ -1357,7 +1357,7 @@ class Pet:
     def _load_stickers(self):
         folder = os.path.join(self.skin.dir, "stickers")
         found = {}
-        for name in ("sold_out", "bargain"):
+        for name in ("sold_out", "bargain", "sold_out_cut"):
             path = os.path.join(folder, name + ".png")
             if os.path.isfile(path):
                 found[name] = path
