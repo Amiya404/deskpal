@@ -527,6 +527,9 @@ class Pet:
 
         self.width = int(self.skin.width * self.scale)
         self.height = int(self.skin.height * self.scale) + self.bubble_h
+        self.base_w = self.width
+        self.base_h = self.height - self.bubble_h
+        self.pet_scale = 1.0
         self.x, self.y = self._initial_position()
 
         self.hwnd = None
@@ -539,7 +542,7 @@ class Pet:
         self.font_scale = float(self.cfg.get("font_scale", 1.0))
         self.font = make_font(max(17, int(21 * self.scale)))
         self.font_small = make_font(max(12, int(14 * self.scale)))
-        self.font_hud = make_font(max(14, int(15 * self.scale)))
+        self.font_hud = make_font(max(16, int(26 * self.scale)))
 
         self._premul = {}
         self._premul_order = []
@@ -639,6 +642,44 @@ class Pet:
         self.win = bytearray(self.width * self.height * 4)
         self.screen_dc = user32.GetDC(None)
 
+    def _apply_geometry(self):
+        self.width = int(self.base_w * self.pet_scale)
+        self.height = int(self.base_h * self.pet_scale) + self.bubble_h
+        self._premul.clear()
+        self._premul_order.clear()
+        try:
+            gdi32.DeleteObject(self.dib)
+            gdi32.DeleteDC(self.mem_dc)
+            user32.ReleaseDC(None, self.screen_dc)
+        except Exception:
+            pass
+        self._create_surface()
+        self._top_cleared = False
+        user32.SetWindowPos(
+            self.hwnd, HWND_TOPMOST, self.x, self.y, self.width, self.height, SWP_NOACTIVATE
+        )
+
+    def _set_pet_scale(self, scale):
+        scale = max(1.0, min(1.55, round(float(scale), 2)))
+        if abs(scale - self.pet_scale) < 0.02:
+            return
+        self.pet_scale = scale
+        self._apply_geometry()
+
+    def _change_size(self, delta):
+        new_scale = max(0.6, min(2.0, round(self.scale + delta, 2)))
+        if abs(new_scale - self.scale) < 0.01:
+            return
+        self.scale = new_scale
+        self.cfg["scale"] = new_scale
+        save_config(self.cfg)
+        self.bubble_h = max(90, int(112 * self.scale))
+        self.base_w = int(self.skin.width * self.scale)
+        self.base_h = int(self.skin.height * self.scale)
+        self._rebuild_fonts()
+        self._apply_geometry()
+        self.say("人物大小 %d%%" % int(self.scale * 100), 3.0)
+
     def _initial_position(self):
         screen_w = user32.GetSystemMetrics(0)
         screen_h = user32.GetSystemMetrics(1)
@@ -736,7 +777,7 @@ class Pet:
     def _rebuild_fonts(self):
         self.font = make_font(max(13, int(21 * self.scale * self.font_scale)))
         self.font_small = make_font(max(10, int(14 * self.scale * self.font_scale)))
-        self.font_hud = make_font(max(11, int(15 * self.scale * self.font_scale)))
+        self.font_hud = make_font(max(13, int(26 * self.scale * self.font_scale)))
         if self.bubble_text:
             self._build_bubble()
 
@@ -921,6 +962,7 @@ class Pet:
                         winsound.MessageBeep(winsound.MB_ICONASTERISK)
                     except Exception:
                         pass
+                self._set_pet_scale(1.0)
                 self.say(random.choice(self.skin.lines.get("break_end") or ["休息结束，回来干活啦！"]), 6.0)
             else:
                 self._update_hud(now)
@@ -963,8 +1005,8 @@ class Pet:
     def _draw_hud(self, mode, remaining, total):
         canvas = Image.new("RGBA", (self.width, self.bubble_h), (0, 0, 0, 0))
         draw = ImageDraw.Draw(canvas)
-        pill_w = min(int(372 * self.scale), self.width - 20)
-        pill_h = int(76 * self.scale)
+        pill_w = self.width - int(10 * self.scale)
+        pill_h = int(96 * self.scale)
         left = (self.width - pill_w) // 2
         top = 4
         draw.rounded_rectangle(
@@ -997,8 +1039,9 @@ class Pet:
 
         bar_l = left + int(16 * self.scale)
         bar_r = left + pill_w - int(16 * self.scale)
-        bar_y = top + pill_h - int(17 * self.scale)
-        draw.rounded_rectangle([bar_l, bar_y, bar_r, bar_y + 7], radius=4, fill=(255, 255, 255, 46))
+        bar_y = top + pill_h - int(22 * self.scale)
+        bar_h = int(11 * self.scale)
+        draw.rounded_rectangle([bar_l, bar_y, bar_r, bar_y + bar_h], radius=5, fill=(255, 255, 255, 46))
         if total > 0:
             ratio = max(0.0, min(1.0, 1.0 - remaining / float(total)))
             fill_r = bar_l + max(8, (bar_r - bar_l) * ratio)
@@ -1008,7 +1051,7 @@ class Pet:
                     color = (255, 120, 120, 248)
             else:
                 color = (255, 199, 120, 240)
-            draw.rounded_rectangle([bar_l, bar_y, fill_r, bar_y + 7], radius=4, fill=color)
+            draw.rounded_rectangle([bar_l, bar_y, fill_r, bar_y + bar_h], radius=5, fill=color)
         return canvas
 
     def _complete_focus(self):
@@ -1145,6 +1188,7 @@ class Pet:
             self.focus_total = 0.0
             self.hud_layer = None
             self._hud_key = None
+            self._set_pet_scale(1.0)
             self._set_state("idle")
             self.say(random.choice(self.skin.lines.get("focus_abandon") or ["行，这轮就记 %d 分钟，下次补上。" % spent]), 5.0, "这轮记了 %d 分钟" % spent)
             return
@@ -1157,6 +1201,7 @@ class Pet:
         self.break_until = 0.0
         self.focus_until = self.focus_started + self.focus_total
         self._set_state("focus")
+        self._set_pet_scale(1.3)
         clip = self.skin.loop_clip("happy")
         if clip:
             self.state = "click"
@@ -1611,6 +1656,8 @@ class Pet:
         user32.AppendMenuW(menu, 0, 3, "想让总工程师给你清灰吗？")
         user32.AppendMenuW(menu, 0, 7, "我去！我想打卫戍协议！")
         user32.AppendMenuW(menu, 0, 12, "请可露希尔喝咖啡")
+        user32.AppendMenuW(menu, 0, 15, "人物大一点")
+        user32.AppendMenuW(menu, 0, 16, "人物小一点")
         user32.AppendMenuW(menu, 0, 13, "字体大一点")
         user32.AppendMenuW(menu, 0, 14, "字体小一点")
         user32.AppendMenuW(menu, 0, 8, "公招算一下")
@@ -1644,6 +1691,10 @@ class Pet:
             self._play_arknights()
         elif command == 12:
             self._feed()
+        elif command == 15:
+            self._change_size(0.1)
+        elif command == 16:
+            self._change_size(-0.1)
         elif command == 13:
             self._change_font(0.1)
         elif command == 14:
