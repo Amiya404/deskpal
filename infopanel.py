@@ -197,15 +197,20 @@ class InfoPanel:
         user32.UpdateLayeredWindow.argtypes = saved
         user32.ReleaseDC(None, screen_dc)
 
-    def show(self, title, rows):
+    def show(self, title, rows, anchor=None):
         self.title = title
         self.rows = rows
         screen_w = user32.GetSystemMetrics(0)
         screen_h = user32.GetSystemMetrics(1)
         w = self.width
         h = 96 + len(rows) * 36
-        self.x = max(20, (screen_w - w) // 2)
-        self.y = max(20, (screen_h - h) // 3)
+        if anchor:
+            ax, ay = anchor
+            self.x = max(12, min(screen_w - w - 12, ax - w // 2))
+            self.y = max(12, ay - h - 14)
+        else:
+            self.x = max(20, (screen_w - w) // 2)
+            self.y = max(20, (screen_h - h) // 3)
 
         if self.hwnd:
             user32.SetWindowPos(self.hwnd, HWND_TOPMOST, self.x, self.y, w, h, SWP_NOACTIVATE)
