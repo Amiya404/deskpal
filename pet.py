@@ -15,7 +15,11 @@ import json
 import os
 import datetime
 import re
-import webbrowser
+
+try:
+    import webbrowser
+except Exception:  # 精简过的运行时可能没带这个模块
+    webbrowser = None
 import random
 import subprocess
 import sys
@@ -357,6 +361,21 @@ def list_skins():
             except Exception:
                 continue
     return found
+
+
+def open_url(url):
+    """打开浏览器；运行时里没有 webbrowser 时退回到系统默认程序。"""
+    try:
+        if webbrowser is not None:
+            webbrowser.open(url)
+            return True
+    except Exception:
+        pass
+    try:
+        os.startfile(url)  # noqa: S606 - Windows 专用
+        return True
+    except Exception:
+        return False
 
 
 def make_font(size: int):
@@ -1655,7 +1674,7 @@ class Pet:
                     "右键「检查更新」去拿，我不负责帮你自动换装的",
                 )
                 if manual:
-                    webbrowser.open(url)
+                    open_url(url)
             elif manual:
                 self.say("已经是最新的了（%s）" % APP_VERSION, 5.0, "你居然会主动检查更新，博士")
 
@@ -1913,4 +1932,18 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    try:
+        main()
+    except Exception:
+        import traceback
+
+        detail = traceback.format_exc()
+        try:
+            with open(os.path.join(BASE, "crash.log"), "a", encoding="utf-8") as fh:
+                fh.write(time.strftime("%Y-%m-%d %H:%M:%S\n") + detail + "\n")
+        except Exception:
+            pass
+        try:
+            user32.MessageBoxW(None, "DeskPal 启动失败：\n\n%s\n\n详情已写进 crash.log" % detail[-600:], "DeskPal", 0x10)
+        except Exception:
+            pass

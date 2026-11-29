@@ -38,7 +38,6 @@ DROP_STDLIB = [
     "xmlrpc",
     "pydoc.py",
     "turtle.py",
-    "webbrowser.py",
 ]
 
 KEEP_SITE_PACKAGES = ("PIL",)
