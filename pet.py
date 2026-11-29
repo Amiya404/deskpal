@@ -1352,38 +1352,48 @@ class Pet:
 
     def _show_banners(self):
         now = time.time()
-        entries = []
+
+        # PRTS 的数据里带卡池正式名和 UP，按结束时间对上就用它
+        prts = []
         for item in self.gacha:
-            entries.append((item.get("start", 0), item.get("end", 0), item.get("name") or "寻访"))
+            prts.append((item.get("end", 0), item.get("name") or "", item.get("up6") or []))
+
+        def real_name(end_at, fallback):
+            for prts_end, name, up in prts:
+                if prts_end and abs(prts_end - end_at) <= 3 * 3600:
+                    return name, up
+            return fallback, []
+
+        entries = []
         for item in self.banners:
-            entries.append(
-                (item.get("open", 0), item.get("end", 0), BANNER_TYPES.get(item.get("type", ""), "寻访"))
-            )
+            label = BANNER_TYPES.get(item.get("type", ""), "寻访")
+            name, up = real_name(item.get("end", 0), label)
+            entries.append((item.get("open", 0), item.get("end", 0), name, up))
+        for item in self.gacha:
+            entries.append((item.get("start", 0), item.get("end", 0), item.get("name") or "寻访", item.get("up6") or []))
 
         entries = [e for e in entries if 0 < (e[1] - e[0]) <= 400 * 86400]
         alive = [e for e in entries if e[1] > now and e[0] <= now]
         if not alive:
-            upcoming = [e for e in entries if e[0] > now]
-            if upcoming:
-                upcoming.sort(key=lambda e: e[0])
-                self.say(upcoming[0][2], 9.0, "还有 %s 开启" % self._fmt_left(upcoming[0][0] - now))
-            else:
-                self.say("卡池数据过期了", 6.0, "右键「刷新卡池 / 活动」试试")
+            self.say("卡池数据过期了", 6.0, "右键「刷新卡池 / 活动」试试")
             return
 
         alive.sort(key=lambda e: e[1])
         rows = []
-        for start_at, end_at, name in alive[:12]:
+        for start_at, end_at, name, up in alive[:10]:
             end_text = datetime.datetime.fromtimestamp(end_at).strftime("%m-%d %H:%M")
             left_text = self._fmt_left(end_at - now)
+            if up:
+                name = "%s · %s" % (name, "、".join(up[:2]))
             rows.append((name, end_text, left_text, end_at - now < 86400))
 
         if self.panel is None:
             self.panel = infopanel.InfoPanel()
+        anchor = (self.x + self.width // 2, self.y)
         try:
-            self.panel.show("现在开着 %d 个卡池" % len(alive), rows)
+            self.panel.show("现在开着 %d 个卡池" % len(alive), rows, anchor=anchor)
         except Exception:
-            lines = ["%s · 还有 %s" % (r[0], r[2]) for r in rows[:8]]
+            lines = ["%s · 还有 %s" % (r[0], r[2]) for r in rows[:6]]
             self.say("现在开着 %d 个卡池" % len(alive), 12.0, "；".join(lines))
 
     def _load_stickers(self):
