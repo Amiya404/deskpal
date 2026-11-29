@@ -70,24 +70,22 @@ def _matches(op, tag):
 
 
 def compute(selected, operators=None):
-    """勾了哪几个标签，就列出命中其中任意一个的干员，按命中数排序。"""
+    """只展示同时满足所有已勾标签的干员。"""
     ops = operators if operators is not None else load_operators()
     if not ops or not selected:
         return []
     combo = tuple(t for t in TAGS if t in selected)
     allow_top = "高级资深干员" in selected
-    scored = []
-    for op in ops:
-        if not allow_top and op.get("rarity", 0) >= 6:
-            continue
-        hits = [tag for tag in combo if _matches(op, tag)]
-        if not hits:
-            continue
-        scored.append((len(hits), op))
-    if not scored:
+    matched = [
+        op
+        for op in ops
+        if (allow_top or op.get("rarity", 0) < 6)
+        and all(_matches(op, tag) for tag in combo)
+    ]
+    if not matched:
         return []
-    scored.sort(key=lambda pair: (-pair[0], -pair[1]["rarity"], pair[1]["name"]))
-    return [(combo, [op for _, op in scored], [count for count, _ in scored])]
+    matched.sort(key=lambda o: (-o["rarity"], o["name"]))
+    return [(combo, matched)]
 
 
 def font(size, bold=False):
@@ -162,7 +160,7 @@ gdi32.CreateSolidBrush.restype = wt.HBRUSH
 
 class RecruitWindow:
     WIDTH = 760
-    HEIGHT = 810
+    HEIGHT = 750
 
     def __init__(self, owner=None):
         self.owner = owner
@@ -246,7 +244,7 @@ class RecruitWindow:
         self._layout(w, h)
 
         draw.text((24, 18), "公开招募", font=self.f_title, fill=TEXT)
-        draw.text((24, 54), "勾选标签，按保底星级从高到低排", font=self.f_sub, fill=MUTED)
+        draw.text((24, 54), "勾了就出结果，只列同时符合所有已勾标签的干员", font=self.f_sub, fill=MUTED)
 
         for tag, (l, t, r, b) in self.chips:
             active = tag in self.selected
@@ -284,17 +282,14 @@ class RecruitWindow:
             draw.text((left, top), "这几个标签没有匹配的干员，换几个试试。", font=self.f_body, fill=MUTED)
             return
 
-        combo, matched, counts = self.results[0]
-        full_hits = sum(1 for c in counts if c == len(combo))
+        combo, matched = self.results[0]
         floor = min(o["rarity"] for o in matched)
-        head = "共 %d 人   %s   （全中 %d 人，保底 %s）" % (
-            len(matched), " + ".join(combo), full_hits, "★" * floor
-        )
+        head = "共 %d 人   %s   保底 %s" % (len(matched), " + ".join(combo), "★" * floor)
 
         lines = [(head, self.f_body, ACCENT if floor >= 4 else TEXT, 0)]
         current = ""
-        for index, (op, hits) in enumerate(zip(matched, counts)):
-            piece = "%s(%d)" % (op["name"], hits)
+        for index, op in enumerate(matched):
+            piece = op["name"]
             piece += "、" if index < len(matched) - 1 else ""
             if current and draw.textlength(current + piece, font=self.f_small) > max_w - 16:
                 lines.append((current, self.f_small, MUTED, 14))
