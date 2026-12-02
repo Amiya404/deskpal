@@ -1545,27 +1545,23 @@ class Pet:
     def _show_banners(self):
         now = time.time()
 
-        # PRTS 的数据里带卡池正式名和 UP，按结束时间对上就用它
-        prts = []
+        # 优先用 PRTS「卡池一览」的限时寻访（真实名字 + UP 干员）
+        alive = []
         for item in self.gacha:
-            prts.append((item.get("end", 0), item.get("name") or "", item.get("up6") or []))
+            start_at = item.get("start", 0)
+            end_at = item.get("end", 0)
+            if end_at and start_at and start_at <= now < end_at:
+                alive.append((start_at, end_at, item.get("name") or "寻访", item.get("up6") or []))
 
-        def real_name(end_at, fallback):
-            for prts_end, name, up in prts:
-                if prts_end and abs(prts_end - end_at) <= 3 * 3600:
-                    return name, up
-            return fallback, []
+        # PRTS 没有时，退回游戏数据（类型名 + 结束时间）
+        if not alive:
+            for item in self.banners:
+                start_at = item.get("open", 0)
+                end_at = item.get("end", 0)
+                if end_at and start_at and start_at <= now < end_at and 0 < end_at - start_at <= 400 * 86400:
+                    label = BANNER_TYPES.get(item.get("type", ""), "寻访")
+                    alive.append((start_at, end_at, label, []))
 
-        entries = []
-        for item in self.banners:
-            label = BANNER_TYPES.get(item.get("type", ""), "寻访")
-            name, up = real_name(item.get("end", 0), label)
-            entries.append((item.get("open", 0), item.get("end", 0), name, up))
-        for item in self.gacha:
-            entries.append((item.get("start", 0), item.get("end", 0), item.get("name") or "寻访", item.get("up6") or []))
-
-        entries = [e for e in entries if 0 < (e[1] - e[0]) <= 400 * 86400]
-        alive = [e for e in entries if e[1] > now and e[0] <= now]
         if not alive:
             self.say("卡池数据过期了", 6.0, "右键「刷新卡池 / 活动」试试")
             return

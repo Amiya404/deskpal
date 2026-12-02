@@ -44,7 +44,11 @@ def parse_gacha(html: str):
             cells = CELL_RE.findall(row)
             if not cells:
                 continue
-            titles = [t for t in TITLE_RE.findall(cells[0]) if "/" in t]
+            titles = []
+            for c in cells:
+                for t in TITLE_RE.findall(c):
+                    if "/" in t:
+                        titles.append(t)
             if titles:
                 current = {
                     "name": titles[0].rsplit("/", 1)[-1],
@@ -69,7 +73,7 @@ def parse_gacha(html: str):
                         continue
                     if name not in current[bucket]:
                         current[bucket].append(name)
-    return [b for b in banners if b["start"]]
+    return [b for b in banners if b["start"] and b.get("end", 0) > b["start"]]
 
 
 def parse_events(html: str):
@@ -104,21 +108,11 @@ def update_all(data_dir: str) -> dict:
     """返回 {'gacha': 条数, 'events': 条数, 'ok': bool}"""
     result = {"gacha": 0, "events": 0, "ok": False}
     try:
-        html = _fetch("寻访一览")
+        html = _fetch("卡池一览")
         banners = parse_gacha(html)
         if banners:
             path = os.path.join(data_dir, "gacha_prts.json")
-            merged = {}
-            if os.path.isfile(path):
-                try:
-                    with open(path, "r", encoding="utf-8") as fh:
-                        for item in json.load(fh):
-                            merged[item.get("name")] = item
-                except Exception:
-                    merged = {}
-            for item in banners:
-                merged[item.get("name")] = item
-            out = sorted(merged.values(), key=lambda b: b.get("start", 0))
+            out = sorted(banners, key=lambda b: b.get("start", 0))
             _write(path, out)
             result["gacha"] = len(out)
     except Exception:

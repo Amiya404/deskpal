@@ -8,8 +8,8 @@ from release_v101 import upload_asset  # noqa: E402
 
 TOKEN = os.environ["GITHUB_TOKEN"]
 OWNER, REPO = "Amiya404", "deskpal"
-TAG = "v1.0.2"
-ASSET = r"C:\Users\maxdu\Documents\deepseek-harness\default-workspace\deskpal\dist\DeskPal-1.0.2-win64.zip"
+TAG = "v1.0.3"
+ASSET = r"C:\Users\maxdu\Documents\deepseek-harness\default-workspace\deskpal\dist\DeskPal-1.0.3-win64.zip"
 
 
 def main():
