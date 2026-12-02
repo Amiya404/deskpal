@@ -12,7 +12,7 @@ OWNER, REPO = "Amiya404", "deskpal"
 ROOT = r"C:\Users\maxdu\Documents\deepseek-harness\default-workspace\deskpal"
 SKIP_EXT = {".mp4", ".pyc", ".log"}
 SKIP_FILES = {"error.log", "config.json", "portable.flag", "\u65e5\u8bb0.md"}
-SKIP_DIRS = {".git", "dist", "runtime", "__pycache__", "ffmpeg", "_promo_frames", "_md"}
+SKIP_DIRS = {".git", "dist", "runtime", "__pycache__", "ffmpeg", "_promo_frames", "_md", "backup-v1.0.2"}
 SKIP_DIR_PREFIX = ("profile", "_")
 MAX_MB = 40
 

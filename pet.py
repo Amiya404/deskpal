@@ -29,7 +29,7 @@ import winsound
 
 from PIL import Image, ImageChops, ImageDraw, ImageFont
 
-APP_VERSION = "1.0.2"
+APP_VERSION = "1.0.3"
 RELEASES_API = "https://api.github.com/repos/Amiya404/deskpal/releases/latest"
 DOWNLOAD_PAGE = "https://github.com/Amiya404/deskpal/releases/latest"
 UPDATE_SOURCES = (
@@ -39,6 +39,7 @@ UPDATE_SOURCES = (
 )
 
 import data_updater
+import achpanel
 import infopanel
 import recruit
 import screensaver
@@ -170,6 +171,9 @@ user32.SetForegroundWindow.argtypes = [wt.HWND]
 user32.DefWindowProcW.argtypes = [wt.HWND, ctypes.c_uint, ctypes.c_size_t, ctypes.c_ssize_t]
 user32.DefWindowProcW.restype = ctypes.c_ssize_t
 user32.GetSystemMetrics.restype = ctypes.c_int
+user32.GetForegroundWindow.restype = wt.HWND
+user32.GetWindowLongW.restype = ctypes.c_long
+user32.GetWindowLongW.argtypes = [wt.HWND, ctypes.c_int]
 kernel32.GetModuleHandleW.restype = wt.HINSTANCE
 kernel32.GlobalMemoryStatusEx.argtypes = [ctypes.POINTER(MEMORYSTATUSEX)]
 gdi32.CreateCompatibleDC.restype = wt.HDC
@@ -177,6 +181,26 @@ gdi32.CreateDIBSection.restype = wt.HBITMAP
 gdi32.CreateDIBSection.argtypes = [wt.HDC, ctypes.c_void_p, ctypes.c_uint, ctypes.POINTER(ctypes.c_void_p), wt.HANDLE, wt.DWORD]
 gdi32.SelectObject.restype = wt.HGDIOBJ
 gdi32.SelectObject.argtypes = [wt.HDC, wt.HGDIOBJ]
+gdi32.GetStockObject.restype = wt.HGDIOBJ
+gdi32.GetStockObject.argtypes = [ctypes.c_int]
+gdi32.SetTextColor.restype = wt.DWORD
+gdi32.SetTextColor.argtypes = [wt.HDC, wt.DWORD]
+gdi32.SetBkMode.restype = ctypes.c_int
+gdi32.SetBkMode.argtypes = [wt.HDC, ctypes.c_int]
+gdi32.CreateSolidBrush.restype = wt.HBRUSH
+gdi32.CreateSolidBrush.argtypes = [wt.DWORD]
+gdi32.DeleteObject.restype = wt.BOOL
+gdi32.DeleteObject.argtypes = [wt.HGDIOBJ]
+user32.FillRect.restype = ctypes.c_int
+user32.FillRect.argtypes = [wt.HDC, ctypes.POINTER(wt.RECT), wt.HBRUSH]
+user32.DrawTextW.restype = ctypes.c_int
+user32.DrawTextW.argtypes = [wt.HDC, wt.LPCWSTR, ctypes.c_int, ctypes.POINTER(wt.RECT), ctypes.c_uint]
+user32.InsertMenuItemW.restype = wt.BOOL
+user32.InsertMenuItemW.argtypes = [wt.HMENU, ctypes.c_uint, wt.BOOL, ctypes.c_void_p]
+user32.SetMenuInfo.restype = wt.BOOL
+user32.SetMenuInfo.argtypes = [wt.HMENU, ctypes.c_void_p]
+gdi32.CreateFontW.restype = wt.HFONT
+gdi32.CreateFontW.argtypes = [ctypes.c_long, ctypes.c_long, ctypes.c_long, ctypes.c_long, ctypes.c_long, wt.DWORD, wt.DWORD, wt.DWORD, wt.DWORD, wt.DWORD, wt.DWORD, wt.DWORD, wt.DWORD, wt.LPCWSTR]
 
 WS_EX_LAYERED = 0x00080000
 WS_EX_TOOLWINDOW = 0x00000080
@@ -228,9 +252,122 @@ ACHIEVEMENT_NAMES = {
     "night": "表演一个嘴冲泡面？",
     "first_focus": "还真是博士",
     "focus100": "巴别塔的老工作狂",
+    "pour_over": "可可可露手冲咖啡",
 }
+ACHIEVEMENTS = [
+    ("week", "七日的坚守与陪伴", "连续打开 7 天"),
+    ("month", "不可能的成就", "连续打开 30 天"),
+    ("poke100", "我脸上有原石吗？", "单日被戳 100 次"),
+    ("night", "表演一个嘴冲泡面？", "凌晨 2~5 点在线"),
+    ("first_focus", "还真是博士", "完成第一次专注"),
+    ("focus100", "巴别塔的老工作狂", "累计专注 100 分钟"),
+    ("pour_over", "可可可露手冲咖啡", "买一杯手冲咖啡"),
+]
+COFFEE_MENU = [
+    ("americano", "冰美式", 9),
+    ("butter_latte", "小黄油拿铁", 9),
+    ("orange_americano", "橙C美式", 9),
+    ("hot_cocoa", "热可可", 9),
+    ("cappuccino", "卡布奇诺", 9),
+    ("yuenyeung", "鸳鸯奶茶", 9),
+    ("shecao_water", "崂山白花蛇草水", 9),
+    ("pour_over", "可可可露手冲咖啡", 99),
+]
+COIN_PER_10MIN = 3
+FOCUS_OPTIONS = [10, 15, 25, 45, 60]
 MF_CHECKED = 0x00000008
 MF_SEPARATOR = 0x00000800
+MF_GRAYED = 0x00000001
+MF_DISABLED = 0x00000002
+MF_OWNERDRAW = 0x00000100
+MF_POPUP = 0x00000010
+
+MFT_OWNERDRAW = 0x00000100
+MFT_SEPARATOR = 0x00000800
+MIIM_STATE = 0x00000001
+MIIM_ID = 0x00000002
+MIIM_SUBMENU = 0x00000004
+MIIM_DATA = 0x00000020
+MIIM_STRING = 0x00000040
+MIIM_FTYPE = 0x00000100
+MIM_BACKGROUND = 0x00000002
+MIM_STYLE = 0x00000008
+MFS_CHECKED = 0x00000008
+MFS_GRAYED = 0x00000003
+MFS_DISABLED = 0x00000002
+
+WM_MEASUREITEM = 0x002C
+WM_DRAWITEM = 0x002B
+ODS_SELECTED = 0x0001
+ODS_GRAYED = 0x0002
+ODS_DISABLED = 0x0004
+ODS_CHECKED = 0x0008
+ODA_DRAWENTIRE = 0x0001
+DT_LEFT = 0x0000
+DT_VCENTER = 0x0004
+DT_SINGLELINE = 0x0020
+DEFAULT_GUI_FONT = 17
+
+MENU_BG = (30, 34, 44)
+MENU_TEXT = (232, 240, 250)
+MENU_SELECT = (126, 222, 206)
+MENU_SELECT_TEXT = (24, 27, 36)
+MENU_DISABLED = (138, 153, 173)
+MENU_SEP = (70, 78, 92)
+
+
+class MENUITEMINFO(ctypes.Structure):
+    _fields_ = [
+        ("cbSize", ctypes.c_uint),
+        ("fMask", ctypes.c_uint),
+        ("fType", ctypes.c_uint),
+        ("fState", ctypes.c_uint),
+        ("wID", ctypes.c_uint),
+        ("hSubMenu", wt.HMENU),
+        ("hbmpChecked", wt.HBITMAP),
+        ("hbmpUnchecked", wt.HBITMAP),
+        ("dwItemData", ctypes.c_size_t),
+        ("dwTypeData", wt.LPCWSTR),
+        ("cch", ctypes.c_uint),
+        ("hbmpItem", wt.HBITMAP),
+    ]
+
+
+class MEASUREITEMSTRUCT(ctypes.Structure):
+    _fields_ = [
+        ("CtlType", ctypes.c_uint),
+        ("CtlID", ctypes.c_uint),
+        ("itemID", ctypes.c_uint),
+        ("itemWidth", ctypes.c_uint),
+        ("itemHeight", ctypes.c_uint),
+        ("itemData", ctypes.c_size_t),
+    ]
+
+
+class DRAWITEMSTRUCT(ctypes.Structure):
+    _fields_ = [
+        ("CtlType", ctypes.c_uint),
+        ("CtlID", ctypes.c_uint),
+        ("itemID", ctypes.c_uint),
+        ("itemAction", ctypes.c_uint),
+        ("itemState", ctypes.c_uint),
+        ("hwndItem", wt.HWND),
+        ("hDC", wt.HDC),
+        ("rcItem", wt.RECT),
+        ("itemData", ctypes.c_size_t),
+    ]
+
+
+class MENUINFO(ctypes.Structure):
+    _fields_ = [
+        ("cbSize", wt.DWORD),
+        ("fMask", wt.DWORD),
+        ("dwStyle", wt.DWORD),
+        ("cyMax", ctypes.c_uint),
+        ("hbrBack", wt.HBRUSH),
+        ("dwContextHelpID", wt.DWORD),
+        ("dwMenuData", ctypes.c_size_t),
+    ]
 
 
 def app_data_dir() -> str:
@@ -253,6 +390,10 @@ CONFIG_DEFAULTS = {
     "sound": True,
     "clicks": 0,
     "first_run": None,
+    "lmd": 0,
+    "fullscreen_hide": False,
+    "focus_history": {},
+    "reminded": {},
 }
 
 
@@ -303,7 +444,7 @@ class Skin:
         try:
             with open(os.path.join(self.dir, "lines.json"), "r", encoding="utf-8-sig") as fh:
                 loaded = json.load(fh)
-            self.lines.update({k: v for k, v in loaded.items() if isinstance(v, list)})
+            self.lines.update({k: v for k, v in loaded.items() if isinstance(v, (list, dict))})
         except Exception:
             pass
 
@@ -603,6 +744,7 @@ class Pet:
         self.recruit_window = None
         self.saver = None
         self.panel = None
+        self.ach_panel = None
         self.banners = self._load_banners()
         self.gacha = self._load_gacha()
         self.events = self._load_data("events_prts.json")
@@ -619,6 +761,13 @@ class Pet:
         self._last_vol_warn = 0.0
         self._net_ok = None
         self._drag_from_edge = False
+        self._last_fullscreen_check = 0.0
+        self._was_fullscreen = False
+        self._last_remind_check = 0.0
+        self._menu_bufs = []
+        self._menu_checked = set()
+        self._menu_font = None
+        self._menu_brushes = []
         self._touch_day()
         if time.time() - float(self.cfg.get("data_ts") or 0) > 12 * 3600:
             self._refresh_data()
@@ -964,6 +1113,8 @@ class Pet:
             self._check_achievements()
             self._decay_mood(now)
             self._poll_system(now)
+            self._check_fullscreen(now)
+            self._check_reminders(now)
             if self.mood >= 80 and not self.bubble_text and not self.focus_mode and random.random() < 0.12:
                 self.say(random.choice(self.skin.lines.get("happy") or ["博士~ 今天也一起加油吧。"]), 7.0)
                 clip = self.skin.loop_clip("happy")
@@ -1132,6 +1283,17 @@ class Pet:
         save_config(self.cfg)
         self._add_mood(8.0)
 
+        coins = (minutes * COIN_PER_10MIN) // 10
+        self._add_coins(coins)
+        today = time.strftime("%Y-%m-%d")
+        hist = self.cfg.get("focus_history") or {}
+        day = hist.get(today) or {"rounds": 0, "minutes": 0}
+        day["rounds"] = int(day.get("rounds", 0)) + 1
+        day["minutes"] = int(day.get("minutes", 0)) + minutes
+        hist[today] = day
+        self.cfg["focus_history"] = hist
+        save_config(self.cfg)
+
         self.focus_mode = False
         self.focus_total = 0.0
         self.hud_layer = None
@@ -1147,7 +1309,7 @@ class Pet:
 
         break_minutes = int(self.cfg.get("break_minutes", 5))
         self.break_until = time.time() + break_minutes * 60
-        detail = "今天第 %d 轮，休息 %d 分钟" % (stats["rounds"], break_minutes)
+        detail = "今天第 %d 轮，+%d 龙门币，休息 %d 分钟" % (stats["rounds"], coins, break_minutes)
         if self.focus_distracted:
             detail += "，中间戳了我 %d 次" % self.focus_distracted
         self.say(random.choice(self.skin.lines.get("focus_done") or ["完成一轮！"]), 9.0, detail)
@@ -1568,36 +1730,36 @@ class Pet:
             save_config(self.cfg)
         return days
 
-    def _check_achievements(self):
+    def _unlock(self, key):
         got = self.cfg.get("achievements") or {}
-        now = time.time()
+        if key in got:
+            return False
+        got[key] = int(time.time())
+        self.cfg["achievements"] = got
+        save_config(self.cfg)
+        custom = (self.skin.lines.get("achieve") or {}).get(key)
+        self.say(custom or ACHIEVEMENT_NAMES.get(key, key), 9.0,
+                 "已收入成就册（被戳 %d 次）" % int(self.cfg.get("clicks", 0)))
+        return True
+
+    def _check_achievements(self):
         days = self.cfg.get("days") or []
         log = self.cfg.get("click_day") or {}
         focus = self._focus_stats()
 
-        def unlock(key):
-            if key in got:
-                return
-            got[key] = int(now)
-            self.cfg["achievements"] = got
-            save_config(self.cfg)
-            custom = (self.skin.lines.get("achieve") or {}).get(key)
-            self.say(custom or ACHIEVEMENT_NAMES.get(key, key), 9.0,
-                     "已收入成就册（被戳 %d 次）" % int(self.cfg.get("clicks", 0)))
-
         if len(days) >= 7:
-            unlock("week")
+            self._unlock("week")
         if len(days) >= 30:
-            unlock("month")
+            self._unlock("month")
         if int(log.get("n", 0)) >= 100:
-            unlock("poke100")
+            self._unlock("poke100")
         if int(focus.get("rounds", 0)) >= 1:
-            unlock("first_focus")
+            self._unlock("first_focus")
         if int(focus.get("minutes", 0)) >= 100:
-            unlock("focus100")
+            self._unlock("focus100")
         hour = datetime.datetime.now().hour
         if 2 <= hour < 5:
-            unlock("night")
+            self._unlock("night")
 
     def _show_events(self):
         events = self.events
@@ -1621,11 +1783,162 @@ class Pet:
 
     def _show_achievements(self):
         got = self.cfg.get("achievements") or {}
-        if not got:
-            self.say("成就册还是空的", 6.0, "多陪陪我，或者熬个夜？")
+        items = []
+        for key, name, hint in ACHIEVEMENTS:
+            items.append((key, name, hint, key in got))
+        if self.ach_panel is None:
+            self.ach_panel = achpanel.AchievementsPanel()
+        try:
+            self.ach_panel.show(items, anchor=(self.x + self.width // 2, self.y))
+        except Exception:
+            if not got:
+                self.say("成就册还是空的", 6.0, "多陪陪我，或者熬个夜？")
+            else:
+                names = [ACHIEVEMENT_NAMES.get(k, k) for k in got]
+                self.say("已解锁 %d 个成就" % len(names), 9.0, "、".join(names[:4]))
+
+    # ---------- 龙门币 / 咖啡店 / 专注报告 / 全屏 / 提醒 ----------
+    def _coins(self):
+        return int(self.cfg.get("lmd", 0))
+
+    def _add_coins(self, n):
+        self.cfg["lmd"] = max(0, self._coins() + int(n))
+        save_config(self.cfg)
+
+    def _spend_coins(self, n):
+        self.cfg["lmd"] = max(0, self._coins() - int(n))
+        save_config(self.cfg)
+
+    def _buy_coffee(self, key):
+        target = next((it for it in COFFEE_MENU if it[0] == key), None)
+        if not target:
             return
-        names = [ACHIEVEMENT_NAMES.get(k, k) for k in got]
-        self.say("已解锁 %d 个成就" % len(names), 9.0, "、".join(names[:4]))
+        _, name, price = target
+        if self._coins() < price:
+            self.say("龙门币不够哦，别看我，不是我贪的", 5.0,
+                     "%s 要 %d 龙门币，你现在只有 %d" % (name, price, self._coins()))
+            return
+        self._spend_coins(price)
+        self._add_mood(15)
+        line = (self.skin.lines.get("coffee") or {}).get(key) or "嗝，好喝。"
+        self.say(line, 8.0, "%s -%d 龙门币（剩 %d）" % (name, price, self._coins()))
+        if key == "pour_over":
+            self._unlock("pour_over")
+        clip = self.skin.loop_clip("celebrate")
+        if clip:
+            self.state = "click"
+            self.clip = clip
+            self.index = 0
+            self.one_shot = True
+            self._prefetch(clip)
+
+    def _show_focus_report(self):
+        hist = self.cfg.get("focus_history") or {}
+        days = self.cfg.get("days") or []
+        today = time.strftime("%Y-%m-%d")
+
+        today_rounds = int((hist.get(today) or {}).get("rounds", 0))
+        today_minutes = int((hist.get(today) or {}).get("minutes", 0))
+
+        now = datetime.datetime.now()
+        monday = (now - datetime.timedelta(days=now.weekday())).strftime("%Y-%m-%d")
+        week_rounds = week_minutes = 0
+        for d, v in hist.items():
+            if d >= monday:
+                week_rounds += int(v.get("rounds", 0))
+                week_minutes += int(v.get("minutes", 0))
+
+        dates = sorted(d for d, v in hist.items() if int(v.get("rounds", 0)) > 0)
+        streak = best = 0
+        prev = None
+        for d in dates:
+            if prev is None:
+                streak = 1
+            else:
+                delta = (datetime.datetime.strptime(d, "%Y-%m-%d") - datetime.datetime.strptime(prev, "%Y-%m-%d")).days
+                streak = streak + 1 if delta == 1 else 1
+            best = max(best, streak)
+            prev = d
+
+        self.say(
+            "本周专注 %d 次 · 共 %d 分钟" % (week_rounds, week_minutes),
+            10.0,
+            "今天 %d 次（%d 分钟）· 陪伴 %d 天 · 最长连续 %d 天" % (today_rounds, today_minutes, len(days), best),
+        )
+
+    def _is_fullscreen_foreground(self):
+        try:
+            hwnd = user32.GetForegroundWindow()
+            if not hwnd or hwnd == self.hwnd:
+                return False
+            rect = wt.RECT()
+            user32.GetWindowRect(hwnd, ctypes.byref(rect))
+            w = rect.right - rect.left
+            h = rect.bottom - rect.top
+            sw = user32.GetSystemMetrics(0)
+            sh = user32.GetSystemMetrics(1)
+            style = user32.GetWindowLongW(hwnd, -16)  # GWL_STYLE
+            has_caption = bool(style & 0x00C00000)  # WS_CAPTION
+            return w >= sw and h >= sh and not has_caption
+        except Exception:
+            return False
+
+    def _set_topmost(self, on):
+        after = HWND_TOPMOST if on else wt.HWND(-2)  # HWND_NOTOPMOST
+        try:
+            user32.SetWindowPos(self.hwnd, after, self.x, self.y, self.width, self.height, SWP_NOACTIVATE)
+        except Exception:
+            pass
+
+    def _check_fullscreen(self, now):
+        if now - self._last_fullscreen_check < 2:
+            return
+        self._last_fullscreen_check = now
+        if not self.cfg.get("fullscreen_hide"):
+            if self._was_fullscreen:
+                self._was_fullscreen = False
+                self._set_topmost(True)
+            return
+        full = self._is_fullscreen_foreground()
+        if full != self._was_fullscreen:
+            self._was_fullscreen = full
+            self._set_topmost(not full)
+
+    def _check_reminders(self, now):
+        if now - self._last_remind_check < 600:
+            return
+        self._last_remind_check = now
+        reminded = self.cfg.get("reminded") or {}
+
+        def once(key):
+            if reminded.get(key):
+                return False
+            reminded[key] = 1
+            self.cfg["reminded"] = reminded
+            save_config(self.cfg)
+            return True
+
+        for b in self.banners:
+            end = b.get("end") or 0
+            if not end:
+                continue
+            left = end - now
+            bid = b.get("id") or b.get("name") or str(end)
+            name = b.get("name") or "卡池"
+            if 0 < left <= 2 * 3600 and once("b:%s:2h" % bid):
+                self.say("『%s』还有 %s 就过期了，博士不要忘了抽啊？" % (name, self._fmt_left(left)), 10.0,
+                         "什么，没玉？想要可露希尔大减价吗")
+            elif 0 < left <= 24 * 3600 and once("b:%s:24h" % bid):
+                self.say("『%s』还有 %s 过期，博士不要忘了抽啊？" % (name, self._fmt_left(left)), 10.0,
+                         "什么，没玉？想要可露希尔大减价吗")
+        for e in self.events:
+            start = e.get("start") or 0
+            if not start:
+                continue
+            left = start - now
+            eid = e.get("name") or str(start)
+            if 0 < left <= 24 * 3600 and once("e:%s:24h" % eid):
+                self.say("『%s』还有 %s 就要开始了，博士。" % (e.get("name") or "活动", self._fmt_left(left)), 9.0, "别忘了")
 
     def _check_update(self, manual=False):
         def work():
@@ -1784,6 +2097,17 @@ class Pet:
                     self.say(random.choice(self.skin.lines.get("volume_up") or ["好吵啊博士"]), 5.0)
                 return 0
 
+            if msg == WM_MEASUREITEM:
+                mi = ctypes.cast(lparam, ctypes.POINTER(MEASUREITEMSTRUCT)).contents
+                mi.itemWidth = 300
+                mi.itemHeight = 38
+                return 1
+
+            if msg == WM_DRAWITEM:
+                di = ctypes.cast(lparam, ctypes.POINTER(DRAWITEMSTRUCT)).contents
+                self._draw_menu_item(di)
+                return 1
+
             if msg == WM_CLOSE:
                 self._stop_saver()
                 self.cfg["x"], self.cfg["y"] = self.x, self.y
@@ -1803,52 +2127,188 @@ class Pet:
                 pass
         return user32.DefWindowProcW(hwnd, msg, wparam, lparam)
 
-    def _show_menu(self):
-        menu = user32.CreatePopupMenu()
-        skins = user32.CreatePopupMenu()
-        for index, (skin_id, name) in enumerate(list_skins(), start=100):
-            flags = MF_CHECKED if skin_id == self.skin.id else 0
-            user32.AppendMenuW(skins, flags, index, name)
-        # 摆着好看、点不动的货架
-        user32.AppendMenuW(skins, MF_SEPARATOR, 0, None)
-        user32.AppendMenuW(skins, 0, 200, "可露希尔皮肤 999 源石")
-        user32.AppendMenuW(menu, 0x00000010, skins, "换身衣服")
+    @staticmethod
+    def _colorref(c):
+        return (c[2] << 16) | (c[1] << 8) | c[0]
 
-        user32.AppendMenuW(menu, 0, 2, "别计时了" if self.focus_mode else "开始专注（25 分钟）")
-        user32.AppendMenuW(menu, 0, 3, "想让总工程师给你清灰吗？")
-        user32.AppendMenuW(menu, 0, 7, "我去！我想打卫戍协议！")
-        user32.AppendMenuW(menu, 0, 12, "请可露希尔喝咖啡")
+    def _append_menu_item(self, menu, index, text, cmd, checked=False, submenu=None, disabled=False):
+        buf = ctypes.create_unicode_buffer(text)
+        self._menu_bufs.append(buf)
+        mii = MENUITEMINFO()
+        mii.cbSize = ctypes.sizeof(MENUITEMINFO)
+        mii.fMask = MIIM_STRING | MIIM_ID | MIIM_FTYPE | MIIM_STATE | MIIM_DATA
+        mii.fType = MFT_OWNERDRAW
+        mii.fState = MFS_CHECKED if checked else 0
+        if disabled:
+            mii.fState |= MFS_GRAYED
+        mii.wID = cmd
+        mii.dwTypeData = text
+        mii.dwItemData = ctypes.addressof(buf)
+        if submenu is not None:
+            mii.fMask |= MIIM_SUBMENU
+            mii.hSubMenu = submenu
+            self._menu_submenu_ids.add(cmd)
+        user32.InsertMenuItemW(menu, index, True, ctypes.byref(mii))
+
+    def _append_menu_sep(self, menu, index):
+        mii = MENUITEMINFO()
+        mii.cbSize = ctypes.sizeof(MENUITEMINFO)
+        mii.fMask = MIIM_FTYPE
+        mii.fType = MFT_SEPARATOR
+        user32.InsertMenuItemW(menu, index, True, ctypes.byref(mii))
+
+    def _set_menu_dark(self, menu):
+        brush = gdi32.CreateSolidBrush(self._colorref(MENU_BG))
+        self._menu_brushes.append(brush)
+        info = MENUINFO()
+        info.cbSize = ctypes.sizeof(MENUINFO)
+        info.fMask = MIM_BACKGROUND
+        info.hbrBack = brush
+        user32.SetMenuInfo(menu, ctypes.byref(info))
+
+    def _draw_menu_item(self, draw):
+        hdc = draw.hDC
+        rect = draw.rcItem
+        state = draw.itemState
+        selected = bool(state & ODS_SELECTED)
+        checked = bool(state & ODS_CHECKED)
+        disabled = bool(state & (ODS_GRAYED | ODS_DISABLED))
+        is_sub = draw.itemID in self._menu_submenu_ids
+
+        bg = MENU_SELECT if selected else MENU_BG
+        brush = gdi32.CreateSolidBrush(self._colorref(bg))
+        user32.FillRect(hdc, ctypes.byref(rect), brush)
+        gdi32.DeleteObject(brush)
+
+        if disabled:
+            fg = MENU_DISABLED
+        elif selected:
+            fg = MENU_SELECT_TEXT
+        else:
+            fg = MENU_TEXT
+
+        text = ""
+        if draw.itemData:
+            try:
+                text = ctypes.cast(draw.itemData, ctypes.c_wchar_p).value or ""
+            except Exception:
+                text = ""
+
+        font = self._menu_font
+        if not font:
+            font = gdi32.CreateFontW(-19, 0, 0, 0, 400, 0, 0, 0, 1, 0, 0, 5, 0, "Microsoft YaHei")
+            self._menu_font = font
+        old = gdi32.SelectObject(hdc, font)
+        gdi32.SetBkMode(hdc, 1)  # TRANSPARENT
+        gdi32.SetTextColor(hdc, self._colorref(fg))
+
+        label = ("✓ " if checked else "") + text
+        tr = wt.RECT(rect.left + 16, rect.top, rect.right - (30 if is_sub else 16), rect.bottom)
+        user32.DrawTextW(hdc, label, -1, ctypes.byref(tr), DT_LEFT | DT_VCENTER | DT_SINGLELINE)
+        if is_sub:
+            ar = wt.RECT(rect.right - 28, rect.top, rect.right - 10, rect.bottom)
+            user32.DrawTextW(hdc, "▸", -1, ctypes.byref(ar), 2 | DT_VCENTER | DT_SINGLELINE)
+        gdi32.SelectObject(hdc, old)
+
+    def _show_menu(self):
+        self._menu_bufs = []
+        self._menu_submenu_ids = set()
+        self._menu_brushes = []
+        subs = []
+        menu = user32.CreatePopupMenu()
+        self._set_menu_dark(menu)
+        idx = 0
+
+        def item(text, cmd, checked=False, submenu=None, disabled=False):
+            nonlocal idx
+            self._append_menu_item(menu, idx, text, cmd, checked=checked, submenu=submenu, disabled=disabled)
+            idx += 1
+
+        def sep():
+            nonlocal idx
+            self._append_menu_sep(menu, idx)
+            idx += 1
+
+        item("龙门币 ×%d" % self._coins(), 0, disabled=True)
+        sep()
+
+        skins = user32.CreatePopupMenu()
+        subs.append(skins)
+        self._set_menu_dark(skins)
+        si = 0
+        for skin_id, name in list_skins():
+            self._append_menu_item(skins, si, name, 100 + si, checked=(skin_id == self.skin.id))
+            si += 1
+        self._append_menu_sep(skins, si); si += 1
+        self._append_menu_item(skins, si, "可露希尔皮肤 999 源石", 200); si += 1
+        item("换身衣服", 1001, submenu=skins)
+        sep()
+
+        item("别计时了" if self.focus_mode else "开始专注（%d 分钟）" % int(self.cfg.get("focus_minutes", 25)), 2)
+        focus_dur = user32.CreatePopupMenu()
+        subs.append(focus_dur)
+        self._set_menu_dark(focus_dur)
+        fi = 0
+        for i, m in enumerate(FOCUS_OPTIONS, start=20):
+            self._append_menu_item(focus_dur, fi, "%d 分钟" % m, i, checked=(m == int(self.cfg.get("focus_minutes", 25))))
+            fi += 1
+        item("专注时长", 1002, submenu=focus_dur)
+        item("专注报告", 41)
+        sep()
+
+        coffee = user32.CreatePopupMenu()
+        subs.append(coffee)
+        self._set_menu_dark(coffee)
+        ci = 0
+        for i, (key, name, price) in enumerate(COFFEE_MENU, start=30):
+            self._append_menu_item(coffee, ci, "%s（%d）" % (name, price), i)
+            ci += 1
+        item("喝咖啡", 1003, submenu=coffee)
+        item("请可露希尔喝咖啡", 12)
+        sep()
+
+        item("公招算一下", 8)
+        item("卡池到哪天", 9)
+        item("活动到哪天", 11)
+        item("刷新卡池 / 活动", 18)
+        item("成就", 10)
+        sep()
+
+        item("让可露希尔说句话", 4)
+        item("想让总工程师给你清灰吗？", 3)
+        item("我去！我想打卫戍协议！", 7)
+        sep()
+
         tuning = user32.CreatePopupMenu()
-        user32.AppendMenuW(tuning, 0, 15, "人物大一点")
-        user32.AppendMenuW(tuning, 0, 16, "人物小一点")
-        user32.AppendMenuW(tuning, MF_SEPARATOR, 0, None)
-        user32.AppendMenuW(tuning, 0, 13, "字体大一点")
-        user32.AppendMenuW(tuning, 0, 14, "字体小一点")
-        user32.AppendMenuW(tuning, MF_SEPARATOR, 0, None)
-        user32.AppendMenuW(tuning, 0, 17, "恢复默认大小")
-        user32.AppendMenuW(menu, 0x00000010, tuning, "调整")
-        user32.AppendMenuW(menu, 0, 8, "公招算一下")
-        user32.AppendMenuW(menu, 0, 9, "卡池到哪天")
-        user32.AppendMenuW(menu, 0, 18, "刷新卡池 / 活动")
-        user32.AppendMenuW(menu, 0, 10, "成就")
-        user32.AppendMenuW(menu, 0, 11, "活动到哪天")
-        user32.AppendMenuW(menu, 0, 4, "让可露希尔说句话")
-        user32.AppendMenuW(menu, MF_SEPARATOR, 0, None)
-        user32.AppendMenuW(menu, MF_CHECKED if self.cfg.get("autostart") else 0, 5, "开机自动上班")
-        user32.AppendMenuW(menu, 0, 19, "检查更新")
-        user32.AppendMenuW(menu, 0, 6, "关于可露希尔")
-        user32.AppendMenuW(menu, MF_SEPARATOR, 0, None)
-        user32.AppendMenuW(menu, 0, 1, "下班了（退出）")
+        subs.append(tuning)
+        self._set_menu_dark(tuning)
+        ti = 0
+        self._append_menu_item(tuning, ti, "人物大一点", 15); ti += 1
+        self._append_menu_item(tuning, ti, "人物小一点", 16); ti += 1
+        self._append_menu_sep(tuning, ti); ti += 1
+        self._append_menu_item(tuning, ti, "字体大一点", 13); ti += 1
+        self._append_menu_item(tuning, ti, "字体小一点", 14); ti += 1
+        self._append_menu_sep(tuning, ti); ti += 1
+        self._append_menu_item(tuning, ti, "恢复默认大小", 17); ti += 1
+        item("调整", 1004, submenu=tuning)
+        item("全屏时自动让位", 40, checked=bool(self.cfg.get("fullscreen_hide")))
+        item("开机自动上班", 5, checked=bool(self.cfg.get("autostart")))
+        sep()
+
+        item("检查更新", 19)
+        item("关于可露希尔", 6)
+        sep()
+        item("下班了（退出）", 1)
 
         point = self._cursor()
         user32.SetForegroundWindow(self.hwnd)
         command = user32.TrackPopupMenu(menu, 0x0100, point[0], point[1], 0, self.hwnd, None)
         user32.PostMessageW(self.hwnd, WM_COMMAND, command, 0)
-        user32.DestroyMenu(skins)
-        try:
-            user32.DestroyMenu(tuning)
-        except Exception:
-            pass
+        for sub in subs:
+            try:
+                user32.DestroyMenu(sub)
+            except Exception:
+                pass
         user32.DestroyMenu(menu)
 
     def _on_command(self, command):
@@ -1899,6 +2359,20 @@ class Pet:
             self._about()
         elif command == 200:
             self.say("你觉得这是多少个648，博士~", 8.0, "一次性付款概不退款")
+        elif 20 <= command < 20 + len(FOCUS_OPTIONS):
+            minutes = FOCUS_OPTIONS[command - 20]
+            self.cfg["focus_minutes"] = minutes
+            save_config(self.cfg)
+            self.say("专注时长改成 %d 分钟了" % minutes, 4.0, "按秒计费哦")
+        elif 30 <= command < 30 + len(COFFEE_MENU):
+            self._buy_coffee(COFFEE_MENU[command - 30][0])
+        elif command == 40:
+            enabled = not self.cfg.get("fullscreen_hide")
+            self.cfg["fullscreen_hide"] = enabled
+            save_config(self.cfg)
+            self.say("我将隐遁于黑暗" if enabled else "可露想去哪就去哪！", 4.0)
+        elif command == 41:
+            self._show_focus_report()
         elif 100 <= command < 200:
             skins = list_skins()
             if command - 100 < len(skins):
